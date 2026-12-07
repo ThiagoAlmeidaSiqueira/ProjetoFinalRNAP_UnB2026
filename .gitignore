@@ -44,3 +44,9 @@ apresentacao/backup/
 # Sistema
 Thumbs.db
 desktop.ini
+
+# Auxiliares do beamer
+*.nav
+*.snm
+*.vrb
+
