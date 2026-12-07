@@ -1,0 +1,152 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath}
+
+\usetheme{Boadilla}
+\usecolortheme{seahorse}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hfill\insertframenumber/4\quad\usebeamerfont{footline}\usebeamercolor[fg]{footline}%
+  \raisebox{2pt}{\scriptsize Thiago A. Siqueira --- PPGI/UnB}\hspace{6pt}\vspace{2pt}}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{itemize items}[circle]
+\setlength{\leftmargini}{1.1em}
+
+\newcommand{\destaque}[1]{\textcolor{structure}{\textbf{#1}}}
+
+\title{Memórias paramétricas hierárquicas em um microcontrolador}
+\author{Thiago Almeida Siqueira}
+\institute{PPGI/UnB --- Redes Neurais e Aprendizado Profundo}
+\date{2026/2}
+
+\begin{document}
+
+% ---------------------------------------------------------------- slide 1
+\begin{frame}{Problema, pergunta e inovação}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.55\textwidth}
+      \begin{itemize}
+        \item LLMs tratam o conhecimento de forma homogênea: fatos comuns e raros disputam os
+              mesmos parâmetros, e os raros perdem.
+        \item \textbf{Pouransari et al. (ICLR 2026)}: âncora aprende o comum; banco hierárquico
+              guarda a cauda longa ($-17{,}4\%$ de perplexidade, $+6{,}2$ p.p. em conhecimento
+              específico).
+        \item \destaque{Pergunta:} o que sobrevive dessa ideia quando o alvo é um
+              \textbf{ESP32-S3} (16\,MB de PSRAM + cartão SD)?
+      \end{itemize}
+      \vspace{2pt}
+      {\footnotesize\itshape Estratégia: encolher a âncora preservando os invariantes de orçamento
+      que definem a arquitetura --- não apenas o nome dela.}
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \begin{block}{Contribuições}
+        \footnotesize
+        \begin{itemize}
+          \item Reprodução $10\times$ menor: âncora 15,4\,M, banco 447,8\,M, razões do artigo
+                dentro de 4\%.
+          \item \textit{Held-out} por documento, três condições pareadas e \textit{bootstrap}
+                de lotes.
+          \item Âncora int4 executada no chip: 656\,ms/\textit{token}, cartão de 230\,MiB validado
+                por SHA-256.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- slide 2
+\begin{frame}{Arquitetura e metodologia}
+  \begin{center}
+    \includegraphics[width=0.86\textwidth]{../apresentacao/fig3_arquiteturas.png}
+  \end{center}
+  \vspace{-6pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.5\textwidth}
+      \scriptsize
+      \begin{itemize}
+        \item Cada bloco estende a FFN SwiGLU das 18 camadas: $c_0\,r_\ell$, $c_0=3Ld$.
+        \item Árvore $k=16$, $p=3$, $r=(106,26,7)$: 4.368 blocos, um caminho por documento.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \scriptsize
+      \begin{itemize}
+        \item Memória \textbf{inerte} no passo 0 (\textit{down} $=0$); só os blocos consultados
+              recebem AdamW.
+        \item Orçamento: $|W|/$\!âncora $29{,}0\times$, $|R|/$\!âncora $10{,}9\%$, $|W|/|R|=266\times$;
+              238\,M \textit{tokens}, contexto 512.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- slide 3
+\begin{frame}{Resultados: perplexidade, benchmarks e borda}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{../paper/figs/fig2_effects.png}\\[-2pt]
+      {\scriptsize 1,69\,M alvos por condição; IC 95\% por \textit{bootstrap} de lotes.}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}lccc@{}}
+        \toprule
+        Condição & ppl & bpb & $\Delta$ \\
+        \midrule
+        (A) âncora & 27,913 & 1,4173 & --- \\
+        (B) sem banco & 27,722 & 1,4144 & 0,57\% \\
+        (C) + banco & \textbf{27,460} & \textbf{1,4104} & \textbf{1,04\%} \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{6pt}
+      \begin{itemize}
+        \item 12 tarefas do \texttt{lm-eval} (200 amostras): Avg-CK 29,9 $\to$ 31,2\%;
+              Avg-SK 21,9 $\to$ 21,6\% --- erro padrão $\approx3{,}1$ p.p., nada distinguível de
+              ruído.
+        \item Sonda atômica: 1/118 nas três condições (acaso).
+        \item ESP32-S3: 656\,ms/\textit{token} (1,53\,tok/s); int4 custa $+8{,}22\%$ de ppl.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- slide 4
+\begin{frame}{Discussão e conclusão}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \begin{itemize}
+        \item Efeito da memória: \destaque{$-1{,}04\%$} (total $-1{,}62\%$), \textbf{16,7$\times$
+              menor} que os $-17{,}4\%$ do artigo.
+        \item A diferença é de \emph{orçamento}, não de arquitetura:
+              \begin{itemize}\footnotesize
+                \item aqui: 48\,M alvos $\to$ 682 / 53 / 3,4 atualizações por bloco (L1/L2/L3);
+                \item artigo: 1,1\,T alvos $\to$ milhares por bloco.
+              \end{itemize}
+        \item 19,1\% dos blocos L3 nunca tocados; 77,4\% dos parâmetros estão no L3.
+        \item Teto: âncora próxima do acaso e contexto de 512 (contra 8.192).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{block}{No dispositivo}
+        \footnotesize
+        Âncora int4: 7,79\,MiB, 656\,ms/\textit{token}, NLL medida no chip (ppl 1,14 em documento
+        memorizado; 16,5--300 em validação). Cartão de 230,09\,MiB aceito por \textit{fingerprint}.
+      \end{block}
+      \begin{block}{Conclusão e próximos passos}
+        \footnotesize
+        A arquitetura foi reproduzida; o \emph{ganho} ainda não. Banco montado, mas fora do
+        \textit{forward}. Próximo: controle denso, ablação por nível, múltiplos \textit{seeds},
+        \textit{fetch} assíncrono do cartão e $10$--$50\times$ mais orçamento.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

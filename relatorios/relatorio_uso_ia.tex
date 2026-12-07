@@ -1,0 +1,193 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage[a4paper,top=1.9cm,bottom=1.7cm,left=2.2cm,right=2.2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+
+\titleformat{\section}{\normalfont\bfseries\large}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\setlist[itemize]{leftmargin=1.2em,itemsep=1pt,topsep=2pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.4em,itemsep=1pt,topsep=2pt,parsep=0pt}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.08}
+\sloppy
+\setlength{\emergencystretch}{2em}
+
+\pagestyle{plain}
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Relatório de Uso de Ferramentas de Inteligência Artificial}\\[2pt]
+{\normalsize Projeto Individual 2 --- Redes Neurais e Aprendizado Profundo (PPGI/UnB, 2026/2)}\\[6pt]
+\begin{tabular}{@{}ll@{}}
+\textbf{Aluno:} & Thiago Almeida Siqueira --- matrícula 262114616 \\
+\textbf{Professor:} & Dr. Díbio Leandro Borges \\
+\textbf{Trabalho:} & Memórias paramétricas hierárquicas para conhecimento de cauda longa: \\
+ & reprodução em escala reduzida e viabilidade em ESP32-S3 \\
+\end{tabular}
+\end{center}
+
+\vspace{-2pt}
+\section{Escopo e princípio de responsabilidade}
+
+Este relatório descreve, de forma específica e detalhada, como ferramentas de inteligência artificial
+generativa foram empregadas no desenvolvimento do projeto. Ele complementa a declaração resumida que
+acompanha o artigo e segue o princípio de que a IA é instrumento auxiliar: nenhuma ferramenta figura
+como autora, e as decisões científicas, a validação dos resultados e a redação final são de
+responsabilidade do estudante. Todo trecho sugerido foi lido, executado e verificado antes de ser
+incorporado; o que não passou nessa verificação foi descartado.
+
+\section{Ferramenta utilizada e modalidade de uso}
+
+\begin{itemize}
+  \item \textbf{Ferramenta:} DeepSeek-V4.1-Flash (identificador de versão \texttt{1017}), acessada por
+  interface de conversa em janela de contexto longa.
+  \item \textbf{Modalidade:} uso assistido e iterativo, por meio de solicitações em linguagem natural
+  (perguntas técnicas, pedidos de implementação, revisão de trechos de código e de texto). A ferramenta
+  não teve acesso autônomo ao repositório, à GPU, ao gravador serial nem ao dispositivo físico: cada
+  alteração foi aplicada manualmente e testada localmente.
+  \item \textbf{Período:} ao longo de todo o projeto, da revisão bibliográfica à preparação da entrega.
+  \item \textbf{Dados sensíveis:} não foram inseridos dados pessoais, sigilosos ou inéditos de
+  terceiros. O material enviado limitou-se a trechos do código, resultados numéricos já produzidos e
+  texto do próprio manuscrito.
+\end{itemize}
+
+\section{Uso por etapa do projeto}
+
+A Tabela~\ref{tab:etapas} resume as etapas assistidas, o que foi solicitado e como o resultado foi
+verificado. A coluna de verificação indica o mecanismo objetivo que autorizou o uso do material ---
+teste automatizado, arquivo de resultado ou conferência manual ---, e não uma impressão subjetiva de
+qualidade.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{Etapas do projeto em que houve apoio de IA e forma de verificação.}
+\label{tab:etapas}
+\begin{tabular}{@{}p{2.3cm}p{4.9cm}p{4.5cm}p{3.6cm}@{}}
+\toprule
+\textbf{Etapa} & \textbf{Solicitação à ferramenta} & \textbf{Uso do resultado} & \textbf{Verificação} \\
+\midrule
+Revisão de literatura &
+Roteiro de busca por artigos da ICLR 2026 sobre memória paramétrica, modelos compactos e
+quantização; critérios de triagem. &
+Seleção dos dois artigos de referência (Pouransari et al., 2026; Herrmann et al., 2026) e definição do
+contraste entre as abordagens. &
+Leitura integral dos PDFs originais; conferência de títulos, autores e números citados. \\
+
+Especificação da arquitetura &
+Derivação das razões de orçamento ($|W|$, $|R|$, $c_0=3Ld$) e escolha de $k$, $p$ e
+$r_\ell$ para uma âncora pequena. &
+Calibração de $r=(106,26,7)$ com $k=16$ e $p=3$, preservando as razões do artigo. &
+Recálculo independente em \texttt{config\_sim.json} e conferência aritmética dos totais de parâmetros. \\
+
+Implementação do \textit{pipeline} &
+Estrutura de \texttt{prepare}, \texttt{anchor}, \texttt{memory}, \texttt{export} e \texttt{card} em
+PyTorch; máscara de \textit{padding}, RoPE, SwiGLU e cabeçote amarrado. &
+Base do \texttt{train\_hier\_mem.py}, com amostragem por documento, árvore de centróides e atualização
+esparsa do banco. &
+Testes em \texttt{tests/}; \textit{smoke tests}; comparação de perda com a literatura e checagem de
+formas dos tensores. \\
+
+Depuração de treino &
+Diagnóstico de perda inconsistente, vazamento entre treino e validação, alvo \texttt{-100} em posições
+de \textit{padding} e blocos do banco sem gradiente. &
+Correções no \textit{split} por documento, no cômputo da perda e no contador de atualizações por bloco. &
+\texttt{tests/\allowbreak test\_training\_fixes.py} e inspeção dos contadores em
+\texttt{runs/fixed/mem/bank}. \\
+
+Avaliação estatística &
+Protocolo de \textit{bootstrap} pareado por lote, ponderação por alvos válidos e intervalos de
+confiança para as três condições. &
+Implementação do \texttt{stat\_eval.py} e da leitura dos resultados de perplexidade. &
+Reprodução dos valores em \texttt{runs/fixed/\allowbreak stat\_eval.json}; conferência manual de uma reamostragem. \\
+
+Porte para o ESP32-S3 &
+Estrutura do \textit{firmware} em C: \textit{forward} int4, desquantização por grupo de 64, RoPE,
+SHA-256 da partição e protocolo serial. &
+Base do \texttt{firmware/infer}, incluindo o teste-ouro com logits de referência. &
+Compilação com ESP-IDF 5.3, teste-ouro no dispositivo e igualdade de NLL até o quinto decimal. \\
+
+Redação e revisão &
+Estruturação das seções, revisão gramatical, clareza e consistência de notação e de unidades. &
+Texto do artigo, deste relatório e dos slides, sempre reescrito e conferido pelo autor. &
+Conferência de cada número contra os arquivos de resultado e leitura crítica final. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Exemplos representativos de solicitações}
+
+Para tornar o uso auditável, seguem descrições de solicitações típicas (parafraseadas, sem reproduzir
+o histórico completo):
+
+\begin{enumerate}
+  \item \emph{``Explique por que o gradiente do banco é esparso e como garantir que apenas os blocos do
+  caminho recebam AdamW.''} A resposta foi usada para revisar o laço de atualização; a implementação
+  sugerida foi reescrita para somar gradientes por nível e aplicar um único passo por bloco, e depois
+  verificada pelo contador de atualizações.
+  \item \emph{``Dado $L=18$, $d=224$, $k=16$ e $p=3$, encontre $r_\ell$ que aproxima $|R|$ da âncora em
+  11\% e $|W|$ em 29$\times$.''} A ferramenta propôs uma solução; os valores foram recalculados à mão e
+  ajustados para manter as três razões dentro de 4\% do artigo.
+  \item \emph{``Este trecho de C está lendo a escala fp16 de forma errada?''} A ferramenta apontou a
+  conversão por manipulação de bits; a correção foi aplicada e validada pelo teste-ouro, que passou a
+  coincidir com a reconstrução em Python.
+  \item \emph{``Revise a redação deste parágrafo mantendo os números exatos.''} Foram aceitas apenas
+  sugestões de clareza; todos os valores foram conferidos contra \texttt{runs/fixed/*.json}.
+\end{enumerate}
+
+\section{Verificação, limites e o que não foi delegado}
+
+A verificação seguiu três regras. Primeiro, \textbf{todo número no artigo é rastreável} a um arquivo de
+resultado versionado (\texttt{stat\_eval.json}, \texttt{int4\_eval.json}, \texttt{harness.json},
+\texttt{manifest.json} do cartão) ou a uma medição registrada do dispositivo. Segundo, \textbf{todo
+código sugerido passou por teste ou execução real}: os testes automatizados, o \textit{smoke test} do
+banco e o teste-ouro do \textit{firmware} funcionaram como critério de aceitação, e trechos que não
+passaram foram reescritos. Terceiro, \textbf{nenhuma referência bibliográfica foi aceita sem conferência}
+no PDF original ou no \textit{site} oficial do evento.
+
+Não foram delegados à ferramenta: a escolha do tema e da pergunta de pesquisa; a decisão de reproduzir
+a linha A2 em escala reduzida; a interpretação dos resultados e a conclusão de que o efeito é
+16,7 vezes menor que o do artigo; o julgamento sobre as limitações (um único \textit{seed}, ausência de
+controle denso e de ablação por nível); e a redação final. Também não foram usados agentes autônomos
+para executar treinos, avaliações ou gravações no hardware.
+
+Os artefatos que permitem auditar o trabalho --- código, testes, \textit{firmware}, resultados e
+manifestos com os \textit{hashes} --- estão no repositório público
+\url{https://github.com/ThiagoAlmeidaSiqueira/ProjetoFinalRNAP_UnB2026}. O histórico de execução
+(\texttt{logs/}) e os \textit{checkpoints} não são versionados por tamanho, mas podem ser regenerados
+pelos comandos do \texttt{README.md}.
+
+\section{Limitações deste relatório}
+
+O uso de IA em um projeto de pesquisa é difícil de quantificar: o número de interações não mede a
+contribuição efetiva, e a fronteira entre ``sugestão aceita'' e ``reescrita pelo autor'' é gradual.
+Por isso, este relatório privilegia evidências verificáveis em vez de contagens. Como a ferramenta pode
+produzir explicações plausíveis, porém incorretas, nenhuma alteração foi incorporada sem execução ou
+conferência numérica.
+
+\section{Declaração final}
+
+Declaro que as ferramentas de IA listadas foram usadas exclusivamente como apoio à implementação, à
+depuração, à organização textual e à revisão, e que todo o conteúdo científico --- hipótese, desenho
+experimental, análise e conclusões --- foi concebido, validado e assumido pelo autor, que assume
+integral responsabilidade pela originalidade e integridade do trabalho.
+
+\vspace{2pt}
+\noindent\begin{tabular}{@{}p{16cm}@{}}
+\hline
+Thiago Almeida Siqueira \\
+{\footnotesize\textit{Universidade de Brasília (UnB) --- Departamento de Ciência da Computação --- matrícula 262114616}}
+\end{tabular}
+
+\end{document}

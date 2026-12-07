@@ -94,6 +94,19 @@ a 656 ms/token (1,53 tok/s), valida o cartão de 230,09 MiB por SHA-256 e mede N
 - Relatório de uso de IA (2 páginas): [`relatorios/relatorio_uso_ia.pdf`](relatorios/relatorio_uso_ia.pdf)
 - Slides (4 páginas): [`relatorios/slides_4_paginas.pdf`](relatorios/slides_4_paginas.pdf)
 
+## Entrega (Aprender3)
+
+Os três arquivos a submeter estão reunidos em `dist/entrega_projeto2_FINAL.zip`:
+
+| # | Arquivo | Requisito |
+|---|---|---|
+| 1 | `01_artigo_IEEE_262114616.pdf` | Artigo IEEE conferência, 6--8 páginas (tem 8) |
+| 2 | `02_relatorio_uso_IA_262114616.pdf` | Relatório de uso de IA, 2 páginas |
+| 3 | `03_apresentacao_4_slides_262114616.pdf` | Apresentação oral de 5 min, 4 slides |
+
+O repositório público do projeto é <https://github.com/ThiagoAlmeidaSiqueira/ProjetoFinalRNAP_UnB2026>
+(diretório `/ProjetoFinalRNAP_UnB2026`, como pedido no enunciado).
+
 ## Citação
 
 ```bibtex

@@ -43,7 +43,7 @@ Memórias hierárquicas, conhecimento de cauda longa, modelos de linguagem compa
 \section{Introdução}
 \label{sec:intro}
 
-A arquitetura \textit{Transformer} \cite{vaswani2017} e as leis de escala \cite{kaplan2020,hoffmann2022} consolidaram a prática de aumentar simultaneamente parâmetros e dados. Esse caminho, porém, trata o conhecimento de forma homogênea: fatos frequentes e fatos raros competem pelos mesmos parâmetros, e os raros tendem a ser absorvidos com muito menos precisão. Pouransari \textit{et al.} \cite{pouransari2026} propõem uma separação explícita: uma rede-âncora aprende o conhecimento comum, enquanto um banco de memórias paramétrico, organizado em uma árvore hierárquica e consultado por similaridade, armazena o conhecimento de cauda longa. No artigo original, essa separação melhora a acurácia em tarefas de conhecimento específico em 6,2 pontos percentuais na configuração A2 e reduz a perplexidade em dados de validação em 17,4\% \cite{pouransari2026}.
+A arquitetura \textit{Transformer} (\textsc{Vaswani} et al., 2017) e as leis de escala (\textsc{Kaplan} et al., 2020; \textsc{Hoffmann} et al., 2022) consolidaram a prática de aumentar simultaneamente parâmetros e dados. Esse caminho, porém, trata o conhecimento de forma homogênea: fatos frequentes e fatos raros competem pelos mesmos parâmetros, e os raros tendem a ser absorvidos com muito menos precisão. Pouransari \textit{et al.} (2026) propõem uma separação explícita: uma rede-âncora aprende o conhecimento comum, enquanto um banco de memórias paramétrico, organizado em uma árvore hierárquica e consultado por similaridade, armazena o conhecimento de cauda longa. No artigo original, essa separação melhora a acurácia em tarefas de conhecimento específico em 6,2 pontos percentuais na configuração A2 e reduz a perplexidade em dados de validação em 17,4\% (\textsc{Pouransari} et al., 2026).
 
 O presente trabalho parte de uma pergunta diferente e complementar: \emph{o que sobrevive dessa ideia quando o alvo é um microcontrolador?} Um ESP32-S3-WROOM-2-N32R16V dispõe de 16\,MB de PSRAM e de um cartão microSD; não há espaço para uma âncora de 160M de parâmetros, e muito menos para um banco de 4,6 bilhões. A proposta investigada é então reduzir a âncora até o limite em que ela coexiste com o banco em PSRAM, mantendo os \emph{invariantes de orçamento} que o artigo usa para definir a arquitetura: relação banco/âncora próxima de $29\times$, memória consultada próxima de $11\%$ da âncora e razão banco/consulta em torno de $256\times$.
 
@@ -73,7 +73,7 @@ pois cada camada contribui com as matrizes \textit{gate}, \textit{up} e \textit{
 |R(x;W)| = \sum_{\ell=1}^{p} c_0\, r_\ell .
 \label{eq:budget}
 \end{equation}
-A consulta $R(x;W)$ é o conjunto de blocos ao longo de um único caminho na árvore, obtido por travessia gulosa nos centróides do documento de consulta. Assim, $|W|$ é o custo de armazenamento e $|R|$ o custo de execução; o artigo calibra $r_\ell$ para que $|R| \approx 10\%$ da âncora e $|W| \approx 29\times$ a âncora \cite{pouransari2026}.
+A consulta $R(x;W)$ é o conjunto de blocos ao longo de um único caminho na árvore, obtido por travessia gulosa nos centróides do documento de consulta. Assim, $|W|$ é o custo de armazenamento e $|R|$ o custo de execução; o artigo calibra $r_\ell$ para que $|R| \approx 10\%$ da âncora e $|W| \approx 29\times$ a âncora (\textsc{Pouransari} et al., 2026).
 
 A memória é \emph{inerte na inicialização}: as matrizes \textit{gate} e \textit{up} são inicializadas com normal truncada e a matriz \textit{down} com zeros, de modo que o modelo, no passo zero, é funcionalmente idêntico à âncora. No treino, apenas os blocos efetivamente consultados recebem gradiente e atualização AdamW --- propriedade que o artigo explora para treinar um banco muito maior que a âncora sem custo proporcional de otimizador.
 
@@ -82,7 +82,7 @@ A memória é \emph{inerte na inicialização}: as matrizes \textit{gate} e \tex
 A Tabela~\ref{tab:budget} compara o orçamento desta reprodução com a linha A2 do artigo (âncora de 160M). Os três invariantes ficam dentro de 4\%, o que é o critério que usamos para afirmar que a arquitetura --- e não apenas o nome dela --- foi reproduzida.
 
 \begin{table}[htbp]
-\caption{Orçamento de parâmetros: reprodução \emph{vs.} linha A2 do artigo \cite{pouransari2026}}
+\caption{Orçamento de parâmetros: reprodução \emph{vs.} linha A2 do artigo (\textsc{Pouransari} et al., 2026)}
 \label{tab:budget}
 \begin{center}
 \footnotesize
@@ -107,20 +107,20 @@ $L/d$ & $0{,}080$ & $0{,}068$ & --- \\
 
 \subsection{Por que memórias e não apenas mais parâmetros}
 
-A comparação correta não é contra a âncora sozinha, mas contra um modelo denso com o mesmo custo de execução. O artigo mostra que a memória consultada custa $\approx$10\% de parâmetros adicionais por \textit{token}, enquanto o banco completo pode ser três ordens de grandeza maior, sem custo de inferência correspondente \cite{pouransari2026}. Essa assimetria entre armazenamento e execução é o que torna a ideia atraente em dispositivos de borda, onde o gargalo é PSRAM e largura de banda, não FLOPs.
+A comparação correta não é contra a âncora sozinha, mas contra um modelo denso com o mesmo custo de execução. O artigo mostra que a memória consultada custa $\approx$10\% de parâmetros adicionais por \textit{token}, enquanto o banco completo pode ser três ordens de grandeza maior, sem custo de inferência correspondente (\textsc{Pouransari} et al., 2026). Essa assimetria entre armazenamento e execução é o que torna a ideia atraente em dispositivos de borda, onde o gargalo é PSRAM e largura de banda, não FLOPs.
 
 \section{Trabalhos Relacionados}
 \label{sec:related}
 
-\textbf{Memória paramétrica.} Além do banco FFN-Mem hierárquico \cite{pouransari2026}, a literatura investiga memórias \textit{kNN} sobre ativações, \textit{Memorizing Transformers} \cite{wu2022} e memórias esparsas por especialistas. A diferença central do FFN-Mem é que a memória é treinada por gradiente, como parâmetro, e não como índice de exemplos.
+\textbf{Memória paramétrica.} Além do banco FFN-Mem hierárquico (\textsc{Pouransari} et al., 2026), a literatura investiga memórias \textit{kNN} sobre ativações, \textit{Memorizing Transformers} (\textsc{Wu} et al., 2022) e memórias esparsas por especialistas. A diferença central do FFN-Mem é que a memória é treinada por gradiente, como parâmetro, e não como índice de exemplos.
 
-\textbf{Recuperação aumentada (RAG).} RAG \cite{lewis2020} e RETRO \cite{borgeaud2022} concatenam texto recuperado ao contexto. O artigo compara as duas famílias em condições controladas e mostra que a memória paramétrica melhora tanto CK quanto SK com menor custo de FLOPs, enquanto RAG exige armazenar o \textit{datastore} bruto \cite{pouransari2026}. As abordagens são complementares.
+\textbf{Recuperação aumentada (RAG).} RAG (\textsc{Lewis} et al., 2020) e RETRO (\textsc{Borgeaud} et al., 2022) concatenam texto recuperado ao contexto. O artigo compara as duas famílias em condições controladas e mostra que a memória paramétrica melhora tanto CK quanto SK com menor custo de FLOPs, enquanto RAG exige armazenar o \textit{datastore} bruto (\textsc{Pouransari} et al., 2026). As abordagens são complementares.
 
-\textbf{Parâmetros dedicados ao \textit{token}.} \textit{Per-Layer Embeddings} (PLE) \cite{gemma2024} armazenam tabelas de \textit{embedding} por camada em armazenamento secundário, com o mesmo espírito de mover conhecimento para fora dos parâmetros centrais. Nossa configuração final desliga o PLE (Seção~\ref{sec:method}) porque ele competiria por PSRAM com a consulta ao banco.
+\textbf{Parâmetros dedicados ao \textit{token}.} \textit{Per-Layer Embeddings} (PLE) (\textsc{Gemma Team}, 2024) armazenam tabelas de \textit{embedding} por camada em armazenamento secundário, com o mesmo espírito de mover conhecimento para fora dos parâmetros centrais. Nossa configuração final desliga o PLE (Seção~\ref{sec:method}) porque ele competiria por PSRAM com a consulta ao banco.
 
-\textbf{Modelos pequenos e quantização.} TinyStories \cite{eldan2023} mostrou que modelos de poucos milhões de parâmetros produzem texto coerente em domínios restritos. Para implantação, quantização pós-treino em int4 com escalas por grupo \cite{frantar2023} é o padrão de fato. Nosso \textit{export} usa int4 simétrico com grupo de 64 e escalas em fp16.
+\textbf{Modelos pequenos e quantização.} TinyStories (\textsc{Eldan}; \textsc{Li}, 2023) mostrou que modelos de poucos milhões de parâmetros produzem texto coerente em domínios restritos. Para implantação, quantização pós-treino em int4 com escalas por grupo (\textsc{Frantar} et al., 2023) é o padrão de fato. Nosso \textit{export} usa int4 simétrico com grupo de 64 e escalas em fp16.
 
-\textbf{Modelos compactos para microcontroladores.} Herrmann \textit{et al.} \cite{herrmann2026toad} partem do mesmo gargalo que motiva este trabalho --- a memória, e não a latência ou a energia, é a restrição dominante em microcontroladores ---, mas atacam por outra via: em vez de mover conhecimento para fora do modelo, penalizam durante o treino a não reutilização de \textit{features} e limiares de \textit{boosted trees} e adotam um \textit{layout} de memória com tabelas globais de valores e codificação sem ponteiros. O resultado é a mesma acurácia de \textit{LightGBM} com compressão de 4--16$\times$ e modelos de poucos KB. As abordagens são complementares: ToaD comprime \emph{dentro} do modelo e atende classificação tabular, enquanto o FFN-Mem \emph{externaliza} o conhecimento para um banco recuperado por similaridade, quantiza a âncora e atende linguagem generativa.
+\textbf{Modelos compactos para microcontroladores.} Herrmann \textit{et al.} (2026) partem do mesmo gargalo que motiva este trabalho --- a memória, e não a latência ou a energia, é a restrição dominante em microcontroladores ---, mas atacam por outra via: em vez de mover conhecimento para fora do modelo, penalizam durante o treino a não reutilização de \textit{features} e limiares de \textit{boosted trees} e adotam um \textit{layout} de memória com tabelas globais de valores e codificação sem ponteiros. O resultado é a mesma acurácia de \textit{LightGBM} com compressão de 4--16$\times$ e modelos de poucos KB. As abordagens são complementares: ToaD comprime \emph{dentro} do modelo e atende classificação tabular, enquanto o FFN-Mem \emph{externaliza} o conhecimento para um banco recuperado por similaridade, quantiza a âncora e atende linguagem generativa.
 
 \section{Metodologia}
 \label{sec:method}
@@ -129,9 +129,11 @@ A comparação correta não é contra a âncora sozinha, mas contra um modelo de
 
 O \textit{pipeline} tem três fases e um conjunto de artefatos de implantação: (i) \texttt{prepare}, um passe único sobre o corpus que treina o tokenizador \textit{SentencePiece}, constrói a árvore de centróides por agrupamento k-means e grava o \textit{shard} binário de tokens com o índice de documentos; (ii) \texttt{anchor}, pré-treino da âncora; (iii) \texttt{memory}, co-treino do banco com a âncora; e, por fim, avaliação, \textit{export} int4 e empacotamento do cartão de conhecimento.
 
+\textbf{Repositório.} O código de treino e avaliação, o \textit{firmware} em C, os artefatos de exportação e os resultados numéricos estão publicados no GitHub pessoal do autor, no diretório \texttt{/ProjetoFinalRNAP\_UnB2026}: \url{https://github.com/ThiagoAlmeidaSiqueira/ProjetoFinalRNAP_UnB2026}. O \texttt{README.md} descreve a estrutura, os comandos de reprodução e quais binários grandes são regenerados em vez de versionados.
+
 \subsection{Corpus, tokenizador e retriever}
 
-Usamos 149.999 documentos do DCLM-Baseline \cite{li2024dclm}, totalizando 238,2M de tokens após tokenização. O tokenizador BPE foi treinado no próprio corpus com vocabulário de 4.096 peças e cobertura de caracteres de 0,9995. A árvore tem $k=16$ filhos por nó e $p=3$ níveis (4.368 blocos no total), com centróides de 384 dimensões produzidos pelo \texttt{all-MiniLM-L6-v2} \cite{reimers2019} --- o mesmo modelo de \textit{embedding} do artigo. O tempo de preparação foi de 801\,s.
+Usamos 149.999 documentos do DCLM-Baseline (\textsc{Li} et al., 2024), totalizando 238,2M de tokens após tokenização. O tokenizador BPE foi treinado no próprio corpus com vocabulário de 4.096 peças e cobertura de caracteres de 0,9995. A árvore tem $k=16$ filhos por nó e $p=3$ níveis (4.368 blocos no total), com centróides de 384 dimensões produzidos pelo \texttt{all-MiniLM-L6-v2} (\textsc{Reimers}; \textsc{Gurevych}, 2019) --- o mesmo modelo de \textit{embedding} do artigo. O tempo de preparação foi de 801\,s.
 
 O \texttt{prepare} reserva 5\% dos documentos para validação (7.500 de 149.999), por permutação semeada; a âncora e o banco amostram somente os documentos de treino. Cada amostra é uma janela de até 513 \textit{tokens} sorteada uniformemente dentro do documento, e as posições de padding recebem alvo $-100$, excluído da perda. O orçamento de treino é contado em \emph{alvos válidos}: como a média é de 436,6 alvos por amostra de 512 posições, os 238M de alvos da âncora exigem cerca de 279M de posições de \textit{forward}.
 
@@ -173,9 +175,9 @@ O documento é sorteado uniformemente e o lote é formado por documentos da mesm
 
 \textbf{Perplexidade.} Comparamos (A) âncora original, (B) pesos do co-treino sem banco e (C) pesos do co-treino com banco nos mesmos 1.500 lotes de validação (1.692.851 alvos válidos por condição). A média e o \textit{bootstrap} pareado por lote são ponderados pelo número de alvos válidos de cada lote, pois folhas com menos de oito documentos geram lotes menores. Os intervalos descrevem a variação entre lotes amostrados; como há um único \textit{seed} e documentos podem reaparecer em lotes distintos, eles não medem variância entre treinos nem entre documentos independentes.
 
-\textbf{Conhecimento específico.} A sonda de número atômico usa o \textit{prompt} ``\textit{The atomic number of \{elemento\} is}'' para os 118 elementos, com memórias consultadas pelo texto do \textit{prompt}, como no artigo. Reportamos duas métricas: \emph{EM}, que gera até 8 \textit{tokens} e extrai o primeiro inteiro da continuação (protocolo do artigo \cite{pouransari2026}), e \emph{escolha forçada} (FC), que compara a log-probabilidade média por \textit{token} entre os 118 números candidatos. A escolha forçada pontua a \emph{sequência} de dígitos, e não apenas o \textit{argmax} do primeiro \textit{token}, o que permite acertar respostas com mais de uma peça (por exemplo, ``92'' é tokenizado como ``9'' + ``2'').
+\textbf{Conhecimento específico.} A sonda de número atômico usa o \textit{prompt} ``\textit{The atomic number of \{elemento\} is}'' para os 118 elementos, com memórias consultadas pelo texto do \textit{prompt}, como no artigo. Reportamos duas métricas: \emph{EM}, que gera até 8 \textit{tokens} e extrai o primeiro inteiro da continuação (protocolo do artigo (\textsc{Pouransari} et al., 2026)), e \emph{escolha forçada} (FC), que compara a log-probabilidade média por \textit{token} entre os 118 números candidatos. A escolha forçada pontua a \emph{sequência} de dígitos, e não apenas o \textit{argmax} do primeiro \textit{token}, o que permite acertar respostas com mais de uma peça (por exemplo, ``92'' é tokenizado como ``9'' + ``2'').
 
-\textbf{Benchmarks.} Os grupos CK e SK do artigo foram avaliados com o \texttt{lm-evaluation-harness} \cite{gao2024lm} diretamente sobre o nosso modelo (implementando \textit{loglikelihood}, \textit{loglikelihood\_rolling} e \textit{generate\_until}), com 200 amostras por tarefa. Duas substituições foram necessárias porque o \texttt{lm-eval} 0.4.13 não registra os nomes originais: \textit{squad} $\rightarrow$ \texttt{squad\_completion} e \textit{winograd} $\rightarrow$ \texttt{xwinograd\_en}. A tarefa \textit{coqa} não pôde ser executada porque seu módulo depende de \texttt{transformers.data.metrics}, removido na versão 5.x da biblioteca; por isso o Avg-CK é reportado sobre 5 das 6 tarefas, com a contagem explicitada.
+\textbf{Benchmarks.} Os grupos CK e SK do artigo foram avaliados com o \texttt{lm-evaluation-harness} (\textsc{Gao} et al., 2024) diretamente sobre o nosso modelo (implementando \textit{loglikelihood}, \textit{loglikelihood\_rolling} e \textit{generate\_until}), com 200 amostras por tarefa. Duas substituições foram necessárias porque o \texttt{lm-eval} 0.4.13 não registra os nomes originais: \textit{squad} $\rightarrow$ \texttt{squad\_completion} e \textit{winograd} $\rightarrow$ \texttt{xwinograd\_en}. A tarefa \textit{coqa} não pôde ser executada porque seu módulo depende de \texttt{transformers.data.metrics}, removido na versão 5.x da biblioteca; por isso o Avg-CK é reportado sobre 5 das 6 tarefas, com a contagem explicitada.
 
 \subsection{Quantização, exportação e cartão de conhecimento}
 
@@ -306,7 +308,7 @@ openbookqa & SK & 10,50 & 11,50 & acc \\
 A Tabela~\ref{tab:contrast} coloca os dois trabalhos lado a lado. Os invariantes de orçamento são equivalentes, mas o \emph{efeito} da memória é 16,7 vezes menor em perplexidade e indistinguível de zero nos benchmarks. A Fig.~\ref{fig:budget} mostra a diferença de escala: a âncora tem 10,6 vezes menos parâmetros e o banco, 10,3 vezes menos, mas o orçamento de treino é quatro ordens de grandeza menor.
 
 \begin{table}[htbp]
-\caption{Contraste direto com a linha A1$\rightarrow$A2 do artigo \cite{pouransari2026}}
+\caption{Contraste direto com a linha A1$\rightarrow$A2 do artigo (\textsc{Pouransari} et al., 2026)}
 \label{tab:contrast}
 \begin{center}
 \footnotesize
@@ -380,17 +382,17 @@ Do ponto de vista de engenharia, três propriedades foram verificadas. (i) A mem
 
 A ressalva principal é que o \textit{firmware} executa \emph{só a âncora}. O banco hierárquico é montado e validado (formato, hashes, contagem de blocos), mas nenhum bloco é lido no \textit{forward}: a soma FFN-Mem e o roteamento por centróides continuam no \textit{pipeline} em Python. Por isso a latência de \textit{fetch} e o tráfego por \textit{token} da Tabela~\ref{tab:deploy} permanecem estimativas, e o ganho de 1,04\% de perplexidade não foi observado em hardware. A troca de cartão sem regravar a \textit{flash} está demonstrada; a aceleração atribuída à memória, não.
 
-A contraposição com ToaD \cite{herrmann2026toad} delimita o alcance deste resultado. Os dois trabalhos executam em um ESP32-S3 e tratam a memória como gargalo, mas a escala é incompatível: um classificador tabular compacto ocupa poucos KB e prediz em 0,14\,ms no XIAO ESP32-S3, enquanto a âncora generativa ocupa 7,79\,MiB e consome 656\,ms por \textit{token}, com o banco de 230,09\,MiB em cartão (Tabela~\ref{tab:toad}). A diferença não é de método, mas de escopo: o tipo de tarefa --- classificação tabular \emph{versus} modelagem de linguagem --- determina três ordens de grandeza em memória e quatro em latência. ToaD oferece, ainda assim, o argumento que aqui reaparece: compactar não precisa custar qualidade; a diferença é que ToaD comprime o próprio modelo, enquanto a separação âncora/banco permite crescer o armazenamento sem crescer o custo por \textit{token}.
+A contraposição com ToaD (\textsc{Herrmann} et al., 2026) delimita o alcance deste resultado. Os dois trabalhos executam em um ESP32-S3 e tratam a memória como gargalo, mas a escala é incompatível: um classificador tabular compacto ocupa poucos KB e prediz em 0,14\,ms no XIAO ESP32-S3, enquanto a âncora generativa ocupa 7,79\,MiB e consome 656\,ms por \textit{token}, com o banco de 230,09\,MiB em cartão (Tabela~\ref{tab:toad}). A diferença não é de método, mas de escopo: o tipo de tarefa --- classificação tabular \emph{versus} modelagem de linguagem --- determina três ordens de grandeza em memória e quatro em latência. ToaD oferece, ainda assim, o argumento que aqui reaparece: compactar não precisa custar qualidade; a diferença é que ToaD comprime o próprio modelo, enquanto a separação âncora/banco permite crescer o armazenamento sem crescer o custo por \textit{token}.
 
 \begin{table}[htbp]
-\caption{Dois alvos de implantação em ESP32-S3: ToaD \cite{herrmann2026toad} e este trabalho}
+\caption{Dois alvos de implantação em ESP32-S3: ToaD (\textsc{Herrmann} et al., 2026) e este trabalho}
 \label{tab:toad}
 \begin{center}
 \scriptsize
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{lll}
 \toprule
-\textbf{Aspecto} & \textbf{ToaD \cite{herrmann2026toad}} & \textbf{Este trabalho} \\
+\textbf{Aspecto} & \textbf{ToaD (2026)} & \textbf{Este trabalho} \\
 \midrule
 Família & \textit{boosted trees} & Transformer + FFN-Mem \\
 Tarefa & classificação tabular & linguagem generativa \\
@@ -477,6 +479,8 @@ O autor agradece ao Prof. Díbio (UnB) pela orientação e aos autores do artigo
 
 \emph{Em conformidade com a Portaria CNPq nº 2.664/2026 e a Portaria CNPq nº 3.004/2026.}
 
+O detalhamento completo --- ferramenta, versões, etapas assistidas, artefatos afetados e processo de verificação --- consta do relatório separado de uso de ferramentas de IA (2 páginas), entregue junto com este artigo.
+
 Para fins de transparência e observância às diretrizes de integridade na atividade científica estabelecidas pelo Conselho Nacional de Desenvolvimento Científico e Tecnológico (CNPq), declaro que ferramentas de Inteligência Artificial (IA) generativa foram utilizadas na elaboração deste documento, conforme detalhado abaixo:
 
 \begin{itemize}
@@ -511,50 +515,49 @@ Assinatura
 \textit{Universidade de Brasília (UnB) --- Departamento de Ciência da Computação} \\
 \textit{Matrícula: 262114616}
 
-\begin{thebibliography}{99}
+\section*{Referências}
 
-\bibitem{vaswani2017}
-A. Vaswani \textit{et al.}, ``Attention is all you need,'' in \textit{Advances in Neural Information Processing Systems (NIPS)}, 2017.
+\begingroup
+\small
+\begin{list}{}{%
+  \setlength{\leftmargin}{1.1em}%
+  \setlength{\itemindent}{-1.1em}%
+  \setlength{\labelwidth}{0pt}%
+  \setlength{\labelsep}{0pt}%
+  \setlength{\itemsep}{2pt}%
+  \setlength{\parsep}{0pt}%
+}
 
-\bibitem{kaplan2020}
-J. Kaplan \textit{et al.}, ``Scaling Laws for Neural Language Models,'' \textit{arXiv preprint arXiv:2001.08361}, 2020.
+\item BORGEAUD, S. et al. \textbf{Improving language models by retrieving from trillions of tokens}. In: INTERNATIONAL CONFERENCE ON MACHINE LEARNING (ICML), 39., 2022, Baltimore. \textit{Proceedings}. [S. l.]: PMLR, 2022.
 
-\bibitem{hoffmann2022}
-J. Hoffmann \textit{et al.}, ``Training Compute-Optimal Large Language Models,'' \textit{arXiv preprint arXiv:2203.15556}, 2022.
+\item ELDAN, R.; LI, Y. \textbf{TinyStories: how small can language models be and still speak coherent English?} \textit{arXiv preprint} arXiv:2305.07759, 2023. Disponível em: \url{https://arxiv.org/abs/2305.07759}. Acesso em: 6 dez. 2026.
 
-\bibitem{pouransari2026}
-H. Pouransari, D. Grangier, C. Thomas, M. Kirchhof, and O. Tuzel, ``Pretraining with hierarchical memories: Separating long-tail and common knowledge,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2026.
+\item FRANTAR, E. et al. \textbf{GPTQ: accurate post-training quantization for generative pre-trained transformers}. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 11., 2023, Kigali. \textit{Proceedings}. 2023. Disponível em: \url{https://arxiv.org/abs/2210.17323}. Acesso em: 6 dez. 2026.
 
-\bibitem{lewis2020}
-P. Lewis \textit{et al.}, ``Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 2020.
+\item GAO, L. et al. \textbf{A framework for few-shot language model evaluation}. Zenodo, 2024. Software. Disponível em: \url{https://github.com/EleutherAI/lm-evaluation-harness}. Acesso em: 6 dez. 2026.
 
-\bibitem{borgeaud2022}
-S. Borgeaud \textit{et al.}, ``Improving Language Models by Retrieving from Trillions of Tokens,'' in \textit{Proc. International Conference on Machine Learning (ICML)}, 2022.
+\item GEMMA TEAM. \textbf{Gemma 2: improving open language models at a practical size}. \textit{arXiv preprint} arXiv:2408.00118, 2024. Disponível em: \url{https://arxiv.org/abs/2408.00118}. Acesso em: 6 dez. 2026.
 
-\bibitem{wu2022}
-Y. Wu, M. N. Rabe, D. Hutchins, and C. Szegedy, ``Memorizing Transformers,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2022.
+\item HERRMANN, N. et al. \textbf{Boosted trees on a diet: compact models for resource-constrained devices}. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026. \textit{Proceedings of the Fourteenth International Conference on Learning Representations}. 2026.
 
-\bibitem{gemma2024}
-Gemma Team, ``Gemma 2: Improving open language models at a practical size,'' \textit{arXiv preprint arXiv:2408.00118}, 2024.
+\item HOFFMANN, J. et al. \textbf{Training compute-optimal large language models}. \textit{arXiv preprint} arXiv:2203.15556, 2022. Disponível em: \url{https://arxiv.org/abs/2203.15556}. Acesso em: 6 dez. 2026.
 
-\bibitem{eldan2023}
-R. Eldan and Y. Li, ``TinyStories: How Small Can Language Models Be and Still Speak Coherent English?,'' \textit{arXiv preprint arXiv:2305.07759}, 2023.
+\item KAPLAN, J. et al. \textbf{Scaling laws for neural language models}. \textit{arXiv preprint} arXiv:2001.08361, 2020. Disponível em: \url{https://arxiv.org/abs/2001.08361}. Acesso em: 6 dez. 2026.
 
-\bibitem{frantar2023}
-E. Frantar, S. Ashkboos, T. Hoefler, and D. Alistarh, ``GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2023.
+\item LEWIS, P. et al. \textbf{Retrieval-augmented generation for knowledge-intensive NLP tasks}. In: ADVANCES IN NEURAL INFORMATION PROCESSING SYSTEMS (NeurIPS), 33., 2020. \textit{Proceedings}. 2020.
 
-\bibitem{li2024dclm}
-J. Li \textit{et al.}, ``DataComp-LM: In search of the next generation of training sets for language models,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS) Datasets and Benchmarks Track}, 2024.
+\item LI, J. et al. \textbf{DataComp-LM: in search of the next generation of training sets for language models}. In: ADVANCES IN NEURAL INFORMATION PROCESSING SYSTEMS (NeurIPS), Datasets and Benchmarks Track, 2024. \textit{Proceedings}. 2024.
 
-\bibitem{reimers2019}
-N. Reimers and I. Gurevych, ``Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks,'' in \textit{Proc. Conference on Empirical Methods in Natural Language Processing (EMNLP)}, 2019.
+\item POURANSARI, H. et al. \textbf{Pretraining with hierarchical memories: separating long-tail and common knowledge}. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026. \textit{Proceedings of the Fourteenth International Conference on Learning Representations}. 2026. Disponível em: \url{https://proceedings.iclr.cc/paper_files/paper/2026/file/a3cc50126338b175e56bb3cad134db0b-Paper-Conference.pdf}. Acesso em: 6 dez. 2026.
 
-\bibitem{gao2024lm}
-L. Gao \textit{et al.}, ``A framework for few-shot language model evaluation,'' Zenodo, 2024. [Online]. Available: \url{https://github.com/EleutherAI/lm-evaluation-harness}
+\item REIMERS, N.; GUREVYCH, I. \textbf{Sentence-BERT: sentence embeddings using Siamese BERT-networks}. In: CONFERENCE ON EMPIRICAL METHODS IN NATURAL LANGUAGE PROCESSING (EMNLP-IJCNLP), 2019, Hong Kong. \textit{Proceedings}. 2019. p. 3982--3992.
 
-\bibitem{herrmann2026toad}
-N. Herrmann, J. Stenkamp, B. Karic, S. Oehmcke, and F. Gieseke, ``Boosted trees on a diet: Compact models for resource-constrained devices,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2026.
+\item VASWANI, A. et al. \textbf{Attention is all you need}. In: ADVANCES IN NEURAL INFORMATION PROCESSING SYSTEMS (NIPS), 30., 2017, Long Beach. \textit{Proceedings}. 2017. p. 5998--6008.
 
-\end{thebibliography}
+\item WU, Y. et al. \textbf{Memorizing transformers}. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 10., 2022. \textit{Proceedings}. 2022.
+
+\end{list}
+\endgroup
+
 
 \end{document}
