@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco hierárquico em 3D — 447,8M parâmetros</title>
+<style>
+  :root {
+    --ink: #1f2933; --muted: #5f6b7a; --line: #d7dde5; --paper: #f7f9fb;
+    --l1: #163f63; --l2: #3f7fb3; --l3: #a8c6dd; --path: #e08a2e;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--ink); background: var(--paper);
+    display: flex; flex-direction: column;
+  }
+  header {
+    padding: 14px 20px 10px; border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline;
+    background: linear-gradient(#fff, #f2f5f9);
+  }
+  h1 { font-size: 1.05rem; margin: 0; font-weight: 650; }
+  header .sub { color: var(--muted); font-size: .82rem; }
+  #wrap { position: relative; flex: 1; min-height: 320px; overflow: hidden; }
+  canvas { display: block; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #tip {
+    position: absolute; pointer-events: none; opacity: 0; transform: translate(-50%, -100%);
+    background: rgba(24, 34, 45, .94); color: #fff; padding: 7px 10px; border-radius: 6px;
+    font-size: .78rem; line-height: 1.35; max-width: 320px; transition: opacity .08s;
+    box-shadow: 0 6px 18px rgba(0,0,0,.22); z-index: 5;
+  }
+  #tip b { font-weight: 600; }
+  #tip span { color: #c9d6e4; }
+  #hud {
+    position: absolute; top: 12px; left: 12px; background: rgba(255,255,255,.92);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    font-size: .76rem; line-height: 1.55; color: var(--muted); z-index: 3;
+    backdrop-filter: blur(4px); max-width: 300px;
+  }
+  #hud b { color: var(--ink); }
+  #hud .k { display: flex; justify-content: space-between; gap: 14px; }
+  #hud table { border-collapse: collapse; margin-top: 6px; font-size: .72rem; }
+  #hud td { padding: 1px 6px 1px 0; }
+  #hud td:last-child { text-align: right; color: var(--ink); }
+  #legend {
+    position: absolute; bottom: 12px; left: 12px; display: flex; gap: 12px;
+    font-size: .76rem; color: var(--muted); background: rgba(255,255,255,.9);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; z-index: 3;
+  }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  #controls {
+    position: absolute; top: 12px; right: 12px; z-index: 3; display: flex;
+    flex-direction: column; gap: 6px; align-items: flex-end;
+  }
+  .chip {
+    background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 11px; font-size: .76rem; color: var(--ink); cursor: pointer;
+    user-select: none; display: flex; align-items: center; gap: 6px;
+  }
+  .chip input { accent-color: var(--l1); margin: 0; }
+  .chip.off { color: #a6b0bb; }
+  #hint {
+    position: absolute; bottom: 12px; right: 14px; font-size: .72rem; color: #8b95a1;
+    z-index: 3; text-align: right; line-height: 1.5;
+  }
+  footer {
+    border-top: 1px solid var(--line); padding: 8px 20px; font-size: .74rem;
+    color: var(--muted); background: #fff;
+  }
+  footer code { background: #eef2f7; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Banco hierárquico em 3D</h1>
+  <span class="sub">k = 16 · p = 3 níveis · 4.368 blocos · |W| = 447.842.304 · |R| = 1.681.344</span>
+</header>
+
+<div id="wrap">
+  <canvas id="c" aria-label="Visualização 3D da árvore de blocos do banco"></canvas>
+  <div id="hud">
+    <div class="k"><span>|W| banco</span><b>447.842.304</b></div>
+    <div class="k"><span>|R| consulta</span><b>1.681.344</b></div>
+    <div class="k"><span>|W| / âncora</span><b>29,0×</b></div>
+    <div class="k"><span>|R| / âncora</span><b>10,9%</b></div>
+    <table>
+      <tr><td>L1 · 16 × 1.282.176</td><td>20,5M (4,6%)</td></tr>
+      <tr><td>L2 · 256 × 314.496</td><td>80,5M (18,0%)</td></tr>
+      <tr><td>L3 · 4.096 × 84.672</td><td>346,8M (77,4%)</td></tr>
+    </table>
+  </div>
+  <div id="controls">
+    <label class="chip"><input type="checkbox" id="t1" checked> nível 1</label>
+    <label class="chip"><input type="checkbox" id="t2" checked> nível 2</label>
+    <label class="chip"><input type="checkbox" id="t3" checked> nível 3</label>
+    <label class="chip"><input type="checkbox" id="tPath" checked> caminho consultado</label>
+    <label class="chip"><input type="checkbox" id="tAuto"> girar</label>
+    <button class="chip" id="reset">recentralizar</button>
+  </div>
+  <div id="legend">
+    <span><i style="background:var(--l1)"></i>nível 1</span>
+    <span><i style="background:var(--l2)"></i>nível 2</span>
+    <span><i style="background:var(--l3)"></i>nível 3</span>
+    <span><i style="background:var(--path)"></i>caminho</span>
+  </div>
+  <div id="hint">arraste para girar · roda para aproximar<br>passe o mouse sobre um bloco</div>
+  <div id="tip"></div>
+</div>
+
+<footer>
+  Cada cubo do nível 3 é um bloco FFN-Mem; x e z são os dois primeiros dígitos do caminho e y é o
+  terceiro. Cubos maiores nos níveis 2 e 1 têm mais parâmetros. Fonte: <code>runs/fixed/mem/bank/bank.json</code>.
+</footer>
+
+<script>
+"use strict";
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const tip = document.getElementById("tip");
+const wrap = document.getElementById("wrap");
+
+const K = 16, LEVELS = 3;
+const PARAMS = { 1: 1282176, 2: 314496, 3: 84672 };
+const COUNTS = { 1: 16, 2: 256, 3: 4096 };
+const BANK = 447842304;
+const COLORS = { 1: "#163f63", 2: "#3f7fb3", 3: "#a8c6dd" };
+const COLORS_ALT = "#c3d9ea";
+const HALF = { 1: 0.40, 2: 0.25, 3: 0.16 };
+const PATH = { 1: 8, 2: 8 * 16 + 2, 3: (8 * 16 + 2) * 16 + 13 };
+const PATH_SET = new Set([`1:${PATH[1]}`, `2:${PATH[2]}`, `3:${PATH[3]}`]);
+const fmt = (n) => n.toLocaleString("pt-BR");
+
+const boxes = [];
+function addBox(x, y, z, half, level, index, color) {
+  boxes.push({
+    x, y, z, hx: half, hy: half, hz: half, level, index,
+    color: color || COLORS[level],
+    isPath: PATH_SET.has(`${level}:${index}`),
+  });
+}
+
+// nível 3: grade 16 x 16 x 16 (x = dígito 1, z = dígito 2, y = dígito 3)
+for (let i1 = 0; i1 < K; i1++) {
+  for (let i2 = 0; i2 < K; i2++) {
+    for (let i3 = 0; i3 < K; i3++) {
+      const tone = i3 % 2 ? COLORS_ALT : COLORS[3];
+      addBox(i1 - 7.5, i3, i2 - 7.5, HALF[3], 3, (i1 * K + i2) * K + i3, tone);
+    }
+  }
+}
+// nível 2: 16 x 16 acima do volume
+for (let i1 = 0; i1 < K; i1++) {
+  for (let i2 = 0; i2 < K; i2++) {
+    addBox(i1 - 7.5, 17.3, i2 - 7.5, HALF[2], 2, i1 * K + i2);
+  }
+}
+// nível 1: 16 blocos na linha superior
+for (let i1 = 0; i1 < K; i1++) {
+  addBox(i1 - 7.5, 19.3, 0, HALF[1], 1, i1);
+}
+
+const view = { yaw: -0.72, pitch: 0.5, dist: 40, ty: 9.6 };
+const state = { drag: false, lx: 0, ly: 0, hover: null, auto: false };
+const filters = { 1: true, 2: true, 3: true, path: true };
+const picks = [];
+let needs = true;
+
+function requestRender() { needs = true; }
+
+function resize() {
+  const r = wrap.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  canvas.style.width = r.width + "px";
+  canvas.style.height = r.height + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  requestRender();
+}
+
+function rot(p) {
+  const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
+  const cx = Math.cos(view.pitch), sx = Math.sin(view.pitch);
+  const x = p[0] * cy - p[2] * sy;
+  const z1 = p[0] * sy + p[2] * cy;
+  const y = p[1] * cx - z1 * sx;
+  const z = p[1] * sx + z1 * cx;
+  return [x, y, z];
+}
+
+function project(p) {
+  const q = rot([p[0], p[1] - view.ty, p[2]]);
+  const depth = view.dist - q[2];
+  if (depth <= 0.2) return null;
+  const focal = Math.min(canvas.clientWidth, canvas.clientHeight) * 1.15;
+  const s = focal / depth;
+  return {
+    x: canvas.clientWidth / 2 + q[0] * s,
+    y: canvas.clientHeight / 2 - q[1] * s,
+    s, depth,
+  };
+}
+
+const FACES = [
+  { n: [0, 1, 0], v: [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]] },
+  { n: [0, -1, 0], v: [[-1, -1, -1], [-1, -1, 1], [1, -1, 1], [1, -1, -1]] },
+  { n: [1, 0, 0], v: [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1]] },
+  { n: [-1, 0, 0], v: [[-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1]] },
+  { n: [0, 0, 1], v: [[-1, -1, 1], [-1, 1, 1], [1, 1, 1], [1, -1, 1]] },
+  { n: [0, 0, -1], v: [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]] },
+];
+
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, Math.round(((n >> 16) & 255) * f));
+  const g = Math.min(255, Math.round(((n >> 8) & 255) * f));
+  const b = Math.min(255, Math.round((n & 255) * f));
+  return `rgb(${r},${g},${b})`;
+}
+
+function visible(b) {
+  if (!filters[b.level]) return false;
+  if (b.isPath && !filters.path) return false;
+  return true;
+}
+
+function draw() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, "#fbfcfe"); bg.addColorStop(1, "#e9eff5");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  if (filters[3]) drawVolumeFrame();
+
+  const list = [];
+  picks.length = 0;
+  for (const b of boxes) {
+    if (!visible(b)) continue;
+    const c = project([b.x, b.y, b.z]);
+    if (!c) continue;
+    list.push({ b, c });
+    if (!b.isPath) picks.push({ b, x: c.x, y: c.y, r: Math.max(4, b.hx * c.s * 1.6) });
+  }
+  list.sort((a, b) => b.c.depth - a.c.depth);
+
+  const light = [0.45, 0.8, 0.55];
+  for (const { b, c } of list) {
+    const hovered = state.hover === b;
+    const size = Math.max(b.hx, b.hy, b.hz) * c.s;
+    const base = b.isPath ? "#e08a2e" : b.color;
+    for (const f of FACES) {
+      const n = rot(f.n);
+      if (n[2] <= 0.02) continue;
+      const poly = f.v.map(([sx, sy, sz]) => project([
+        b.x + sx * b.hx, b.y + sy * b.hy, b.z + sz * b.hz,
+      ]));
+      if (poly.some((p) => !p)) continue;
+      const lam = 0.55 + 0.45 * Math.max(0, n[0] * light[0] + n[1] * light[1] + n[2] * light[2]);
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x, poly[0].y);
+      for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+      ctx.closePath();
+      ctx.fillStyle = shade(hovered ? "#f0a33a" : base, lam);
+      ctx.fill();
+      if (size > 3.5) {
+        ctx.strokeStyle = "rgba(20,30,40,.10)";
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+    }
+  }
+
+  if (filters.path) {
+    drawPath();
+    drawPathRings();
+  }
+  drawLabels();
+
+  if (state.hover) {
+    const c = project([state.hover.x, state.hover.y, state.hover.z]);
+    if (c) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.max(12, state.hover.hx * c.s * 2.2), 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(240,163,58,.95)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+}
+
+function drawVolumeFrame() {
+  const xs = [-8.1, 8.1], ys = [-0.6, 15.6], zs = [-8.1, 8.1];
+  const pts = [];
+  for (let i = 0; i < 8; i++) {
+    pts.push(project([xs[i & 1], ys[(i >> 1) & 1], zs[(i >> 2) & 1]]));
+  }
+  const edges = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6],
+                 [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]];
+  ctx.save();
+  ctx.strokeStyle = "rgba(110,130,150,.32)";
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1;
+  for (const [a, b] of edges) {
+    if (!pts[a] || !pts[b]) continue;
+    ctx.beginPath();
+    ctx.moveTo(pts[a].x, pts[a].y);
+    ctx.lineTo(pts[b].x, pts[b].y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPath() {
+  const pts = [
+    [PATH[3] % K, Math.floor(PATH[3] / K) % K, Math.floor(PATH[3] / (K * K))],
+  ];
+  // ordem: L3 (i1,i2,i3) -> L2 (i1,i2) -> L1 (i1)
+  const i3 = PATH[3] % K, i2 = Math.floor(PATH[3] / K) % K, i1 = Math.floor(PATH[3] / (K * K));
+  const p3 = project([i1 - 7.5, i3, i2 - 7.5]);
+  const p2 = project([i1 - 7.5, 17.3, i2 - 7.5]);
+  const p1 = project([i1 - 7.5, 19.3, 0]);
+  const segs = [[p3, p2], [p2, p1]];
+  ctx.save();
+  ctx.strokeStyle = "rgba(224,138,46,.95)";
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([5, 4]);
+  for (const [a, b] of segs) {
+    if (!a || !b) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPathRings() {
+  const i3 = PATH[3] % K, i2 = Math.floor(PATH[3] / K) % K, i1 = Math.floor(PATH[3] / (K * K));
+  const at = [[i1 - 7.5, i3, i2 - 7.5], [i1 - 7.5, 17.3, i2 - 7.5], [i1 - 7.5, 19.3, 0]];
+  ctx.save();
+  ctx.strokeStyle = "#e08a2e";
+  ctx.lineWidth = 2.4;
+  for (const p0 of at) {
+    const p = project(p0);
+    if (!p) continue;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawLabels() {
+  ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillStyle = "#5f6b7a";
+  ctx.textAlign = "left";
+  const labels = [
+    [1, "L1 · 16 blocos", [8.6, 20.0, 0]],
+    [2, "L2 · 256 blocos", [8.6, 18.0, 8.6]],
+    [3, "L3 · 4.096 blocos", [8.6, 16.3, 8.6]],
+  ];
+  for (const [level, text, at] of labels) {
+    if (!filters[level]) continue;
+    const p = project(at);
+    if (!p) continue;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(250,252,255,.92)";
+    ctx.strokeText(text, p.x, p.y);
+    ctx.fillText(text, p.x, p.y);
+  }
+}
+
+function loop() {
+  if (view.auto) { view.yaw += 0.0035; needs = true; }
+  if (needs) { needs = false; draw(); }
+  requestAnimationFrame(loop);
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  state.drag = true; state.lx = e.clientX; state.ly = e.clientY;
+  canvas.classList.add("dragging"); canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointerup", (e) => {
+  state.drag = false; canvas.classList.remove("dragging");
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (state.drag) {
+    view.yaw += (e.clientX - state.lx) * 0.007;
+    view.pitch = Math.max(-1.2, Math.min(1.2, view.pitch + (e.clientY - state.ly) * 0.005));
+    state.lx = e.clientX; state.ly = e.clientY;
+    requestRender();
+    return;
+  }
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bestD = 14;
+  for (const p of picks) {
+    const d = Math.hypot(mx - p.x, my - p.y);
+    if (d < bestD && d < p.r + 6) { best = p.b; bestD = d; }
+  }
+  if (best !== state.hover) { state.hover = best; requestRender(); }
+  if (best) {
+    tip.innerHTML = `<b>nível ${best.level} · bloco ${fmt(best.index)}</b><br>` +
+      `${fmt(PARAMS[best.level])} params<br><span>${(100 * PARAMS[best.level] / BANK).toFixed(3)}% do banco</span>`;
+    tip.style.left = mx + "px";
+    tip.style.top = my - 12 + "px";
+    tip.style.opacity = 1;
+  } else {
+    tip.style.opacity = 0;
+  }
+});
+canvas.addEventListener("pointerleave", () => {
+  state.hover = null; tip.style.opacity = 0; requestRender();
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  view.dist = Math.max(10, Math.min(90, view.dist * Math.exp(e.deltaY * 0.0012)));
+  requestRender();
+}, { passive: false });
+
+for (const [id, key] of [["t1", 1], ["t2", 2], ["t3", 3]]) {
+  document.getElementById(id).addEventListener("change", (e) => {
+    filters[key] = e.target.checked;
+    e.target.parentElement.classList.toggle("off", !filters[key]);
+    requestRender();
+  });
+}
+document.getElementById("tPath").addEventListener("change", (e) => {
+  filters.path = e.target.checked;
+  e.target.parentElement.classList.toggle("off", !filters.path);
+  requestRender();
+});
+document.getElementById("tAuto").addEventListener("change", (e) => { view.auto = e.target.checked; });
+document.getElementById("reset").addEventListener("click", () => {
+  view.yaw = -0.72; view.pitch = 0.5; view.dist = 40; requestRender();
+});
+
+resize();
+loop();
+window.addEventListener("resize", resize);
+</script>
+</body>
+</html>

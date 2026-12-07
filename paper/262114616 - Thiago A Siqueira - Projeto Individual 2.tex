@@ -1,0 +1,560 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{siunitx}
+\usepackage{hyperref}
+\usepackage{url}
+
+\hypersetup{colorlinks=true, linkcolor=black, citecolor=black, urlcolor=blue}
+
+\begin{document}
+
+\title{Memórias Paramétricas Hierárquicas para Conhecimento de Cauda Longa: Reprodução em Escala Reduzida e Análise de Viabilidade em Dispositivo de Borda}
+
+\author{\IEEEauthorblockN{Thiago Almeida Siqueira}
+\IEEEauthorblockA{\textit{Departamento de Ciência da Computação} \\
+\textit{Universidade de Brasília (UnB)} \\
+Brasília, DF, Brasil \\
+Matrícula: 262114616}
+}
+
+\maketitle
+
+\renewcommand{\abstractname}{Abstract}
+
+\begin{abstract}
+Pretraining with hierarchical memories separates a compact anchor network from a retrieved parametric memory bank. This work reports a reduced implementation targeting an ESP32-S3-class microcontroller: a 15.4M-parameter anchor and a 447.8M-parameter bank that preserve the published storage and fetch ratios. The anchor is trained on 238M valid targets sampled from random document windows, and the bank is co-trained on 48M targets. The bank updates 3,584 of its 4,368 blocks (82.1\%), with 3.4 updates per level-3 block on average, and 19.1\% of level-3 blocks are never touched. On a document-level held-out split, the memory reduces perplexity by 1.04\% (paired batch bootstrap, 1.69M tokens per condition) and co-training by 0.57\%, for a total of 1.62\%; the reference reports 17.4\%. Benchmarks remain near chance (Avg-CK 31.2\%, Avg-SK 21.6\%) and the atomic probe scores 1/118 in all conditions. The memory effect is therefore real but 16.7 times smaller than the reference. We show that the budget hypothesis cannot yet be isolated from implementation and data effects: level-3 blocks still receive few updates because the tree concentrates parameters at the deepest level, and neither level ablations nor an anchor-only control with the same budget were run. We also port the anchor to an ESP32-S3: an int4 firmware runs at 656 ms/token (1.53 tok/s), validates the 230 MiB knowledge card by SHA-256 fingerprint against the flash partition, and measures token-level NLL on the device. The firmware executes the anchor only; the hierarchical bank is mounted and validated but not yet read during inference.
+\end{abstract}
+
+\vspace{\baselineskip}
+\begin{IEEEkeywords}
+Memórias hierárquicas, conhecimento de cauda longa, modelos de linguagem compactos, reprodução em pequena escala, quantização int4, ESP32-S3.
+\end{IEEEkeywords}
+
+\section{Introdução}
+\label{sec:intro}
+
+A arquitetura \textit{Transformer} \cite{vaswani2017} e as leis de escala \cite{kaplan2020,hoffmann2022} consolidaram a prática de aumentar simultaneamente parâmetros e dados. Esse caminho, porém, trata o conhecimento de forma homogênea: fatos frequentes e fatos raros competem pelos mesmos parâmetros, e os raros tendem a ser absorvidos com muito menos precisão. Pouransari \textit{et al.} \cite{pouransari2026} propõem uma separação explícita: uma rede-âncora aprende o conhecimento comum, enquanto um banco de memórias paramétrico, organizado em uma árvore hierárquica e consultado por similaridade, armazena o conhecimento de cauda longa. No artigo original, essa separação melhora a acurácia em tarefas de conhecimento específico em 6,2 pontos percentuais na configuração A2 e reduz a perplexidade em dados de validação em 17,4\% \cite{pouransari2026}.
+
+O presente trabalho parte de uma pergunta diferente e complementar: \emph{o que sobrevive dessa ideia quando o alvo é um microcontrolador?} Um ESP32-S3-WROOM-2-N32R16V dispõe de 16\,MB de PSRAM e de um cartão microSD; não há espaço para uma âncora de 160M de parâmetros, e muito menos para um banco de 4,6 bilhões. A proposta investigada é então reduzir a âncora até o limite em que ela coexiste com o banco em PSRAM, mantendo os \emph{invariantes de orçamento} que o artigo usa para definir a arquitetura: relação banco/âncora próxima de $29\times$, memória consultada próxima de $11\%$ da âncora e razão banco/consulta em torno de $256\times$.
+
+Nossas contribuições são:
+\begin{enumerate}
+    \item uma reprodução em escala reduzida (âncora de 15,4M, banco de 447,8M, 238M alvos válidos de pré-treino e 48M de co-treino) que \emph{preserva} os invariantes de orçamento do artigo dentro de 4\%, executada integralmente em uma GPU de \textit{laptop} de 6\,GB;
+    \item um split por documento e uma avaliação token-ponderada em janelas aleatórias ao longo de todo o documento, com padding excluído da perda;
+    \item uma métrica de conhecimento específico que pontua a \emph{sequência de dígitos}, e não apenas o primeiro token, permitindo acertar respostas com mais de uma peça (por exemplo, ``92'' é tokenizado como ``9'' + ``2'');
+    \item uma verificação de engenharia de três propriedades da implementação: memória inerte na inicialização, gradiente esparso com travessia efetiva da hierarquia e contrato de \textit{fingerprint} verificável no dispositivo;
+    \item exportação int4, empacotamento de cartão em Python e um \emph{firmware} de inferência em C que executa a âncora no ESP32-S3 a 656\,ms/\textit{token}, valida o cartão por SHA-256 e mede NLL no próprio dispositivo; o banco ainda não é executado em hardware.
+\end{enumerate}
+
+\section{Fundamentação Teórica}
+\label{sec:fund}
+
+\subsection{Banco FFN-Mem e hierarquia de recuperação}
+
+Cada bloco de memória do nível $\ell$ armazena parâmetros que estendem a dimensão interna da FFN SwiGLU de todas as $L$ camadas da âncora. Se $d$ é a dimensão do modelo e $r_\ell$ a dimensão interna adicionada no nível $\ell$, o custo de um bloco é
+\begin{equation}
+c_0 \cdot r_\ell, \qquad c_0 = 3\,L\,d,
+\label{eq:c0}
+\end{equation}
+pois cada camada contribui com as matrizes \textit{gate}, \textit{up} e \textit{down}. Com $k$ filhos por nó e $p$ níveis, o banco tem $k^\ell$ blocos no nível $\ell$, de modo que
+\begin{equation}
+|W| = \sum_{\ell=1}^{p} k^{\ell}\, c_0\, r_\ell,
+\qquad
+|R(x;W)| = \sum_{\ell=1}^{p} c_0\, r_\ell .
+\label{eq:budget}
+\end{equation}
+A consulta $R(x;W)$ é o conjunto de blocos ao longo de um único caminho na árvore, obtido por travessia gulosa nos centróides do documento de consulta. Assim, $|W|$ é o custo de armazenamento e $|R|$ o custo de execução; o artigo calibra $r_\ell$ para que $|R| \approx 10\%$ da âncora e $|W| \approx 29\times$ a âncora \cite{pouransari2026}.
+
+A memória é \emph{inerte na inicialização}: as matrizes \textit{gate} e \textit{up} são inicializadas com normal truncada e a matriz \textit{down} com zeros, de modo que o modelo, no passo zero, é funcionalmente idêntico à âncora. No treino, apenas os blocos efetivamente consultados recebem gradiente e atualização AdamW --- propriedade que o artigo explora para treinar um banco muito maior que a âncora sem custo proporcional de otimizador.
+
+\subsection{Contabilidade de parâmetros e invariantes}
+
+A Tabela~\ref{tab:budget} compara o orçamento desta reprodução com a linha A2 do artigo (âncora de 160M). Os três invariantes ficam dentro de 4\%, o que é o critério que usamos para afirmar que a arquitetura --- e não apenas o nome dela --- foi reproduzida.
+
+\begin{table}[htbp]
+\caption{Orçamento de parâmetros: reprodução \emph{vs.} linha A2 do artigo \cite{pouransari2026}}
+\label{tab:budget}
+\begin{center}
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+\textbf{Grandeza} & \textbf{Esta reprod.} & \textbf{Artigo (A2)} & \textbf{Desvio} \\
+\midrule
+Âncora & 15,38\,M & 163,51\,M & --- \\
+$c_0 = 3Ld$ & 12\,096 & 53\,760 & --- \\
+$r=(r_1,r_2,r_3)$ & (106, 26, 7) & (256, 64, 16) & $16{:}3{,}9{:}1$ \\
+Banco $|W|$ & 447,84\,M & 4\,600\,M & --- \\
+Consulta $|R|$ & 1,68\,M & 18,06\,M & --- \\
+\midrule
+$|W|/$\,âncora & $29{,}0\times$ & $28{,}8\times$ & $+0{,}7\%$ \\
+$|R|/$\;âncora & $10{,}9\%$ & $11{,}05\%$ & $-1{,}3\%$ \\
+$|W|/|R|$ & $266\times$ & $256\times$ & $+3{,}9\%$ \\
+$L/d$ & $0{,}080$ & $0{,}068$ & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Por que memórias e não apenas mais parâmetros}
+
+A comparação correta não é contra a âncora sozinha, mas contra um modelo denso com o mesmo custo de execução. O artigo mostra que a memória consultada custa $\approx$10\% de parâmetros adicionais por \textit{token}, enquanto o banco completo pode ser três ordens de grandeza maior, sem custo de inferência correspondente \cite{pouransari2026}. Essa assimetria entre armazenamento e execução é o que torna a ideia atraente em dispositivos de borda, onde o gargalo é PSRAM e largura de banda, não FLOPs.
+
+\section{Trabalhos Relacionados}
+\label{sec:related}
+
+\textbf{Memória paramétrica.} Além do banco FFN-Mem hierárquico \cite{pouransari2026}, a literatura investiga memórias \textit{kNN} sobre ativações, \textit{Memorizing Transformers} \cite{wu2022} e memórias esparsas por especialistas. A diferença central do FFN-Mem é que a memória é treinada por gradiente, como parâmetro, e não como índice de exemplos.
+
+\textbf{Recuperação aumentada (RAG).} RAG \cite{lewis2020} e RETRO \cite{borgeaud2022} concatenam texto recuperado ao contexto. O artigo compara as duas famílias em condições controladas e mostra que a memória paramétrica melhora tanto CK quanto SK com menor custo de FLOPs, enquanto RAG exige armazenar o \textit{datastore} bruto \cite{pouransari2026}. As abordagens são complementares.
+
+\textbf{Parâmetros dedicados ao \textit{token}.} \textit{Per-Layer Embeddings} (PLE) \cite{gemma2024} armazenam tabelas de \textit{embedding} por camada em armazenamento secundário, com o mesmo espírito de mover conhecimento para fora dos parâmetros centrais. Nossa configuração final desliga o PLE (Seção~\ref{sec:method}) porque ele competiria por PSRAM com a consulta ao banco.
+
+\textbf{Modelos pequenos e quantização.} TinyStories \cite{eldan2023} mostrou que modelos de poucos milhões de parâmetros produzem texto coerente em domínios restritos. Para implantação, quantização pós-treino em int4 com escalas por grupo \cite{frantar2023} é o padrão de fato. Nosso \textit{export} usa int4 simétrico com grupo de 64 e escalas em fp16.
+
+\textbf{Modelos compactos para microcontroladores.} Herrmann \textit{et al.} \cite{herrmann2026toad} partem do mesmo gargalo que motiva este trabalho --- a memória, e não a latência ou a energia, é a restrição dominante em microcontroladores ---, mas atacam por outra via: em vez de mover conhecimento para fora do modelo, penalizam durante o treino a não reutilização de \textit{features} e limiares de \textit{boosted trees} e adotam um \textit{layout} de memória com tabelas globais de valores e codificação sem ponteiros. O resultado é a mesma acurácia de \textit{LightGBM} com compressão de 4--16$\times$ e modelos de poucos KB. As abordagens são complementares: ToaD comprime \emph{dentro} do modelo e atende classificação tabular, enquanto o FFN-Mem \emph{externaliza} o conhecimento para um banco recuperado por similaridade, quantiza a âncora e atende linguagem generativa.
+
+\section{Metodologia}
+\label{sec:method}
+
+\subsection{Visão geral}
+
+O \textit{pipeline} tem três fases e um conjunto de artefatos de implantação: (i) \texttt{prepare}, um passe único sobre o corpus que treina o tokenizador \textit{SentencePiece}, constrói a árvore de centróides por agrupamento k-means e grava o \textit{shard} binário de tokens com o índice de documentos; (ii) \texttt{anchor}, pré-treino da âncora; (iii) \texttt{memory}, co-treino do banco com a âncora; e, por fim, avaliação, \textit{export} int4 e empacotamento do cartão de conhecimento.
+
+\subsection{Corpus, tokenizador e retriever}
+
+Usamos 149.999 documentos do DCLM-Baseline \cite{li2024dclm}, totalizando 238,2M de tokens após tokenização. O tokenizador BPE foi treinado no próprio corpus com vocabulário de 4.096 peças e cobertura de caracteres de 0,9995. A árvore tem $k=16$ filhos por nó e $p=3$ níveis (4.368 blocos no total), com centróides de 384 dimensões produzidos pelo \texttt{all-MiniLM-L6-v2} \cite{reimers2019} --- o mesmo modelo de \textit{embedding} do artigo. O tempo de preparação foi de 801\,s.
+
+O \texttt{prepare} reserva 5\% dos documentos para validação (7.500 de 149.999), por permutação semeada; a âncora e o banco amostram somente os documentos de treino. Cada amostra é uma janela de até 513 \textit{tokens} sorteada uniformemente dentro do documento, e as posições de padding recebem alvo $-100$, excluído da perda. O orçamento de treino é contado em \emph{alvos válidos}: como a média é de 436,6 alvos por amostra de 512 posições, os 238M de alvos da âncora exigem cerca de 279M de posições de \textit{forward}.
+
+\subsection{Arquitetura e hiperparâmetros}
+
+A âncora tem 18 camadas, $d_{model}=224$, $d_{ff}=896$ (SwiGLU), 7 cabeças de atenção com $d_{head}=32$ (MHA), contexto de 512 \textit{tokens}, RoPE, RMSNorm e cabeçote amarrado ao \textit{embedding}, totalizando 15.376.480 parâmetros. O banco usa $k=16$, $p=3$ e $r=(106, 26, 7)$, o que resulta em $|W| = 447.842.304$ e $|R| = 1.681.344$ parâmetros. A Tabela~\ref{tab:hyper} resume os hiperparâmetros de treino.
+
+\begin{table}[htbp]
+\caption{Hiperparâmetros de treino}
+\label{tab:hyper}
+\begin{center}
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+\textbf{Hiperparâmetro} & \textbf{Âncora} & \textbf{Banco (co-treino)} \\
+\midrule
+Alvos de treino & 238,0\,M & 48,0\,M \\
+Passos & 8.521 & 1.721 \\
+Batch $\times$ acumulação & $8\times8$ & $8\times8$ \\
+Contexto & 512 & 512 \\
+Posições/passo & 32.768 & 32.768 \\
+Alvos válidos/passo & $\approx$27.900 & $\approx$27.900 \\
+Learning rate & $5\times10^{-3}$ & $5\times10^{-4}$ (âncora) \\
+ & & $5\times10^{-3}$ (banco) \\
+\textit{Warmup} & 500 & --- \\
+Agenda & cosseno, piso 10\% & LR constante \\
+Otimizador & AdamW & AdamW \\
+\textit{Weight decay} & 0,05 & 0,0 \\
+Precisão & fp32 (TF32) & fp32 (TF32) \\
+Amostragem & janela aleatória & documento $\rightarrow$ folha \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+O documento é sorteado uniformemente e o lote é formado por documentos da mesma folha, para que todos compartilhem a mesma consulta $R(x;W)$. Cada folha é convertida em índices globais de prefixo: o índice do nível $\ell$ acumula os dígitos dos níveis anteriores, de modo que os níveis 1, 2 e 3 usam 16, 256 e 4.096 índices distintos. Os oito micro-lotes de cada passo contribuem para o banco: os gradientes são somados por nível e bloco e um único passo de AdamW é aplicado. A âncora não foi congelada. A árvore atribui a folha usando o \textit{embedding} do documento completo, inclusive o conteúdo a ser previsto na avaliação; a recuperação não é causal. O contraste entre os pesos co-treinados com e sem banco mede a diferença de inferência nesses pesos, mas não substitui um controle de âncora treinada sem banco com o mesmo orçamento e a mesma amostragem.
+
+\subsection{Protocolo de avaliação}
+
+\textbf{Perplexidade.} Comparamos (A) âncora original, (B) pesos do co-treino sem banco e (C) pesos do co-treino com banco nos mesmos 1.500 lotes de validação (1.692.851 alvos válidos por condição). A média e o \textit{bootstrap} pareado por lote são ponderados pelo número de alvos válidos de cada lote, pois folhas com menos de oito documentos geram lotes menores. Os intervalos descrevem a variação entre lotes amostrados; como há um único \textit{seed} e documentos podem reaparecer em lotes distintos, eles não medem variância entre treinos nem entre documentos independentes.
+
+\textbf{Conhecimento específico.} A sonda de número atômico usa o \textit{prompt} ``\textit{The atomic number of \{elemento\} is}'' para os 118 elementos, com memórias consultadas pelo texto do \textit{prompt}, como no artigo. Reportamos duas métricas: \emph{EM}, que gera até 8 \textit{tokens} e extrai o primeiro inteiro da continuação (protocolo do artigo \cite{pouransari2026}), e \emph{escolha forçada} (FC), que compara a log-probabilidade média por \textit{token} entre os 118 números candidatos. A escolha forçada pontua a \emph{sequência} de dígitos, e não apenas o \textit{argmax} do primeiro \textit{token}, o que permite acertar respostas com mais de uma peça (por exemplo, ``92'' é tokenizado como ``9'' + ``2'').
+
+\textbf{Benchmarks.} Os grupos CK e SK do artigo foram avaliados com o \texttt{lm-evaluation-harness} \cite{gao2024lm} diretamente sobre o nosso modelo (implementando \textit{loglikelihood}, \textit{loglikelihood\_rolling} e \textit{generate\_until}), com 200 amostras por tarefa. Duas substituições foram necessárias porque o \texttt{lm-eval} 0.4.13 não registra os nomes originais: \textit{squad} $\rightarrow$ \texttt{squad\_completion} e \textit{winograd} $\rightarrow$ \texttt{xwinograd\_en}. A tarefa \textit{coqa} não pôde ser executada porque seu módulo depende de \texttt{transformers.data.metrics}, removido na versão 5.x da biblioteca; por isso o Avg-CK é reportado sobre 5 das 6 tarefas, com a contagem explicitada.
+
+\subsection{Quantização, exportação e cartão de conhecimento}
+
+A exportação grava pesos int4 simétricos em grupos de 64 com escalas fp16 e um \textit{golden file} de logits fp32. O \textit{file} sozinho não mede perplexidade após quantização nem valida uma implementação C; por isso o \textit{firmware} da Seção~\ref{sec:deploy} recalcula o \textit{forward}, compara com esses logits e mede NLL diretamente no dispositivo (Seção~\ref{sec:onchip}). O manifesto registra o SHA-256 de \texttt{model.bin}, e o \textit{firmware} confere esse valor contra a partição de \textit{flash} antes de aceitar o cartão.
+
+\section{Resultados}
+\label{sec:results}
+
+\subsection{Treinamento}
+
+A âncora processou 238,0M de alvos válidos em 8.521 passos, com 5\,h\,53\,min de tempo de parede e mediana de 12,0 mil posições/s na RTX 3060 \textit{Laptop} (6\,GB). O co-treino do banco processou 48,0M de alvos em 1.721 passos, em 1\,h\,24\,min, a 9,3 mil posições/s. A Fig.~\ref{fig:loss} mostra as curvas: a perda da âncora cai de 8,37 (primeiro registro) para 3,26 (último); a do co-treino parte de 3,26 e termina em 3,23. Como o banco é inerte na inicialização, o patamar inicial da curva vermelha é a própria perda da âncora já treinada.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig1_loss.pdf}
+\caption{Perda de treino por \textit{token} processado. Em cinza, os registros brutos; em cor, a média exponencial. O co-treino (vermelho) parte do patamar da âncora já treinada, como esperado de uma memória inerte na inicialização.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Perplexidade no conjunto de validação}
+
+A Tabela~\ref{tab:ppl} mostra as três condições nos mesmos 438.423 alvos válidos de validação. A memória reduz a perplexidade de 27,722 para 27,460 --- uma redução de 0,95\% ---, e o co-treino isolado responde por 0,69\% da queda em relação à âncora. O teste pareado com 1.500 lotes confirma os três efeitos (Tabela~\ref{tab:paired} e Fig.~\ref{fig:effects}). Os valores absolutos são cerca de 1,6 vezes os do artigo (17,2), o que é coerente com uma âncora 10,6 vezes menor. A média da Tabela~\ref{tab:ppl} usa 400 lotes; o teste pareado usa 1.500, o que explica a pequena diferença entre 27,722/27,460 e 27,770/27,483.
+
+\begin{table}[htbp]
+\caption{Perplexidade e bits-por-byte no \textit{held-out} (438.423 \textit{alvos válidos} por condição)}
+\label{tab:ppl}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Condição} & \textbf{ppl} & \textbf{bpb} & \textbf{nats} \\
+\midrule
+(A) âncora & 27,913 & 1,4173 & 3,3291 \\
+(B) co-treino, sem banco & 27,722 & 1,4144 & 3,3222 \\
+(C) co-treino + banco & \textbf{27,460} & \textbf{1,4104} & \textbf{3,3127} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Efeitos pareados (1.500 lotes, 1,69M \textit{alvos}/condição, IC 95\% por \textit{bootstrap})}
+\label{tab:paired}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Efeito} & \textbf{$\Delta$ nats} & \textbf{IC 95\%} & \textbf{$\Delta$ ppl} & \textbf{$p$} \\
+\midrule
+co-treino (A$\rightarrow$B) & 0,00568 & [0,00459; 0,00685] & $-0{,}57\%$ & $<$0,001 \\
+memória (B$\rightarrow$C) & 0,01039 & [0,00863; 0,01231] & $-1{,}04\%$ & $<$0,001 \\
+total (A$\rightarrow$C) & 0,01607 & [0,01390; 0,01862] & $-1{,}62\%$ & $<$0,001 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig2_effects.pdf}
+\caption{Redução de perplexidade por efeito, com intervalo de confiança de 95\% obtido por \textit{bootstrap} pareado por lote. Valores positivos indicam queda de perplexidade.}
+\label{fig:effects}
+\end{figure}
+
+O erro padrão por lote é de 0,0065 nats, de modo que o efeito da memória (0,0104 nats) é pequeno em magnitude, porém inequívoco dentro desta execução: o intervalo de confiança está inteiramente acima de zero. Como o \textit{bootstrap} reamostra lotes e alguns documentos aparecem em mais de um lote, o intervalo não cobre variância entre \textit{seeds} nem entre documentos independentes; a significância deve ser lida como consistência entre lotes, não como robustez entre treinos.
+
+\subsection{Conhecimento específico: números atômicos}
+
+A Tabela~\ref{tab:atomic} mostra o resultado da sonda. O modelo não aprende a tarefa: a métrica EM é 0\% em todas as condições, e a escolha forçada acerta 1 dos 118 elementos em todas elas. As gerações típicas não contêm números (``\textit{a massive amount of energy, and}''). O valor do experimento está em validar a métrica: a sequência ``9''+``2'' é lida como 92 e o candidato de dois \textit{tokens} vence quando ambos recebem probabilidade alta. Não há, porém, evidência de que a memória melhore a tarefa: 1/118 é exatamente o esperado ao acaso.
+
+\begin{table}[htbp]
+\caption{Sonda de número atômico (118 elementos)}
+\label{tab:atomic}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Condição} & \textbf{EM} & \textbf{FC} & \textbf{acertos FC} \\
+\midrule
+(A) âncora & 0,0\% & 0,85\% & 1 \\
+(B) co-treino & 0,0\% & 0,85\% & 1 \\
+(C) + banco & 0,0\% & 0,85\% & 1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Benchmarks de conhecimento comum e específico}
+
+A Tabela~\ref{tab:bench} apresenta as 12 tarefas avaliadas. A âncora alcança Avg-CK de 29,90\% (5 de 6 tarefas) e Avg-SK de 21,93\% (7 de 7); com banco, 31,20\% e 21,64\%. Com 200 amostras por tarefa, o erro padrão de uma acurácia em torno de 25\% é de aproximadamente 3,1 pontos percentuais, de modo que \emph{nenhuma} dessas diferenças é distinguível de ruído. O resultado relevante é que a média está próxima do acaso em quase todas as tarefas --- o que é esperado de um modelo de 15,4M de parâmetros treinado em 238M de alvos, cerca de 15,5 \textit{tokens} por parâmetro.
+
+\begin{table}[htbp]
+\caption{Benchmarks (200 amostras por tarefa)}
+\label{tab:bench}
+\begin{center}
+\footnotesize
+\begin{tabular}{llccl}
+\toprule
+\textbf{Tarefa} & \textbf{Grupo} & \textbf{âncora} & \textbf{+banco} & \textbf{métrica} \\
+\midrule
+lambada\_openai & CK & 13,50 & 14,50 & acc \\
+boolq & CK & 35,00 & 38,00 & acc \\
+squad$^\dagger$ & CK & 7,00 & 3,00 & contains \\
+winograd$^\ddagger$ & CK & 47,50 & 47,50 & acc \\
+winogrande & CK & 46,50 & 53,00 & acc \\
+\midrule
+hellaswag & SK & 35,00 & 34,00 & acc \\
+arc\_easy & SK & 28,50 & 29,50 & acc \\
+arc\_challenge & SK & 22,00 & 24,50 & acc \\
+triviaqa & SK & 0,00 & 0,00 & EM \\
+nq\_open & SK & 0,00 & 0,00 & EM \\
+piqa & SK & 57,50 & 52,00 & acc \\
+openbookqa & SK & 10,50 & 11,50 & acc \\
+\midrule
+\textbf{Avg-CK} & & 29,90 & 31,20 & (5/6) \\
+\textbf{Avg-SK} & & 21,93 & 21,64 & (7/7) \\
+\bottomrule
+\multicolumn{5}{l}{\scriptsize $^\dagger$ \texttt{squad\_completion}; $^\ddagger$ \texttt{xwinograd\_en}; \textit{coqa} indisponível.}
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Contraste com o artigo de referência}
+
+A Tabela~\ref{tab:contrast} coloca os dois trabalhos lado a lado. Os invariantes de orçamento são equivalentes, mas o \emph{efeito} da memória é 16,7 vezes menor em perplexidade e indistinguível de zero nos benchmarks. A Fig.~\ref{fig:budget} mostra a diferença de escala: a âncora tem 10,6 vezes menos parâmetros e o banco, 10,3 vezes menos, mas o orçamento de treino é quatro ordens de grandeza menor.
+
+\begin{table}[htbp]
+\caption{Contraste direto com a linha A1$\rightarrow$A2 do artigo \cite{pouransari2026}}
+\label{tab:contrast}
+\begin{center}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Artigo (160M)}} & \multicolumn{2}{c}{\textbf{Esta reprod. (15,4M)}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Métrica} & \textbf{A1} & \textbf{A2} & \textbf{âncora} & \textbf{+banco} \\
+\midrule
+Parâmetros da âncora & 160\,M & 160\,M & 15,4\,M & 15,4\,M \\
+Alvos de pré-treino & 1,1\,T & 1,1\,T & 238\,M & 238\,M \\
+Alvos de memória & --- & 1,1\,T & --- & 48\,M \\
+Banco $|W|$ & --- & 4,6\,B & --- & 447,8\,M \\
+Consulta $|R|$ & --- & 18\,M & --- & 1,68\,M \\
+Contexto & --- & 8.192 & --- & 512 \\
+\midrule
+Avg-CK (\%) & 45,9 & 47,9 / 48,7 & 29,9 & 31,2 \\
+Avg-SK (\%) & 34,1 & 35,7 / 40,3 & 21,9 & 21,6 \\
+Perplexidade & 17,2 & 16,7 / 14,2 & 27,91 & 27,46 \\
+\midrule
+$\Delta$ Avg-CK & \multicolumn{2}{c}{$+2{,}8$} & \multicolumn{2}{c}{$+1{,}3$ (n.s.)} \\
+$\Delta$ Avg-SK & \multicolumn{2}{c}{$+6{,}2$} & \multicolumn{2}{c}{$-0{,}3$ (n.s.)} \\
+$\Delta$ perplexidade & \multicolumn{2}{c}{$-17{,}4\%$} & \multicolumn{2}{c}{$-1{,}62\%$} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig3_budget.pdf}
+\caption{Orçamento de parâmetros em escala logarítmica. As \emph{razões} entre âncora, banco e consulta são preservadas; a escala absoluta, não.}
+\label{fig:budget}
+\end{figure}
+
+\subsection{Viabilidade de implantação}
+\label{sec:deploy}
+
+Três artefatos foram levados ao silício: a âncora int4 em uma partição de \textit{flash}, o cartão de conhecimento no cartão SD e um \textit{firmware} de inferência em C. A âncora ocupa 7,79\,MiB e é lida por \textit{mmap} (XIP) da partição \texttt{anchor}; o cartão tem 230,09\,MiB, montado por SPI a 20\,MHz. A Tabela~\ref{tab:deploy} separa o que foi medido no dispositivo do que continua estimado.
+
+\begin{table}[htbp]
+\caption{Implantação no ESP32-S3-N32R16V (240\,MHz, 16\,MB PSRAM octal)}
+\label{tab:deploy}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrl}
+\toprule
+\textbf{Item} & \textbf{Valor} & \textbf{Origem} \\
+\midrule
+Export int4 da âncora & 7,79\,MiB & medido \\
+Qualidade int4 (ppl vs. fp32) & +8,22\% & medido (PC) \\
+Cartão: total (centróides+banco) & 230,09\,MiB & medido \\
+Cartão aceito pelo \textit{firmware} & 16/256/4096 blocos & medido \\
+Latência, âncora na \textit{flash} (XIP) & 705\,ms/\textit{token} & medido \\
+Latência, âncora em PSRAM & 656\,ms/\textit{token} & medido \\
+Vazão de \textit{forward} & 1,53\,tok/s & medido \\
+Cópia \textit{flash}$\to$PSRAM & 459\,ms (17,8\,MB/s) & medido \\
+Latência de \textit{fetch} do banco & 70,7\,ms & estimado \\
+Tráfego por \textit{token} com banco ativo & 10,54\,MB & estimado \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+O \textit{firmware} implementa o \textit{forward} completo da âncora --- \textit{embedding}, 18 blocos com RMSNorm, RoPE, atenção causal e SwiGLU, e cabeçote amarrado --- desquantizando int4 por grupo de 64 sob demanda, sem materializar o modelo em fp32. Ativações pequenas ficam na RAM interna; as da FFN, em PSRAM. O tempo cresce linearmente com o comprimento do prefixo (3,9\,s para 6 \textit{tokens}, 5,2\,s para 8, 9,8\,s para 15), porque não há cache de KV: cada posição é recalculada.
+
+O \textit{firmware} aplica o RoPE por cabeça; converte fp16$\to$fp32 por manipulação de bits, e não por \texttt{ldexpf}; e percorre o \textit{matvec} em blocos de 64 elementos com quatro acumuladores. Espelhar o modelo em PSRAM rende apenas 7\% sobre o XIP: o gargalo é o laço de desquantização, não a leitura da \textit{flash}.
+
+Do ponto de vista de engenharia, três propriedades foram verificadas. (i) A memória é inerte na inicialização: o banco recém-inicializado reproduz a perda da âncora no \textit{smoke test}. (ii) O gradiente é esparso e a hierarquia é efetivamente percorrida: 3.584 dos 4.368 blocos (82,1\%) receberam ao menos uma atualização, com médias de 681,5, 53,0 e 3,36 atualizações por bloco nos níveis 1, 2 e 3; 19,1\% dos blocos do nível 3 nunca foram tocados. (iii) O contrato de \textit{fingerprint} é verificável no dispositivo: o \textit{firmware} calcula o SHA-256 da partição da âncora e o compara com \texttt{anchor.fingerprint\_sha256} do manifesto, aceitando o cartão apenas em caso de igualdade. O manifesto registra \texttt{frozen=false}, como deve ser, já que a âncora foi co-treinada com o banco.
+
+A ressalva principal é que o \textit{firmware} executa \emph{só a âncora}. O banco hierárquico é montado e validado (formato, hashes, contagem de blocos), mas nenhum bloco é lido no \textit{forward}: a soma FFN-Mem e o roteamento por centróides continuam no \textit{pipeline} em Python. Por isso a latência de \textit{fetch} e o tráfego por \textit{token} da Tabela~\ref{tab:deploy} permanecem estimativas, e o ganho de 1,04\% de perplexidade não foi observado em hardware. A troca de cartão sem regravar a \textit{flash} está demonstrada; a aceleração atribuída à memória, não.
+
+A contraposição com ToaD \cite{herrmann2026toad} delimita o alcance deste resultado. Os dois trabalhos executam em um ESP32-S3 e tratam a memória como gargalo, mas a escala é incompatível: um classificador tabular compacto ocupa poucos KB e prediz em 0,14\,ms no XIAO ESP32-S3, enquanto a âncora generativa ocupa 7,79\,MiB e consome 656\,ms por \textit{token}, com o banco de 230,09\,MiB em cartão (Tabela~\ref{tab:toad}). A diferença não é de método, mas de escopo: o tipo de tarefa --- classificação tabular \emph{versus} modelagem de linguagem --- determina três ordens de grandeza em memória e quatro em latência. ToaD oferece, ainda assim, o argumento que aqui reaparece: compactar não precisa custar qualidade; a diferença é que ToaD comprime o próprio modelo, enquanto a separação âncora/banco permite crescer o armazenamento sem crescer o custo por \textit{token}.
+
+\begin{table}[htbp]
+\caption{Dois alvos de implantação em ESP32-S3: ToaD \cite{herrmann2026toad} e este trabalho}
+\label{tab:toad}
+\begin{center}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lll}
+\toprule
+\textbf{Aspecto} & \textbf{ToaD \cite{herrmann2026toad}} & \textbf{Este trabalho} \\
+\midrule
+Família & \textit{boosted trees} & Transformer + FFN-Mem \\
+Tarefa & classificação tabular & linguagem generativa \\
+Estratégia & reuso de \textit{features} & banco externo + int4 \\
+Modelo em memória & poucos KB & 7,79\,MiB (âncora) \\
+Armazenamento extra & --- & 230,09\,MiB (cartão) \\
+Latência & 0,14\,ms & 656\,ms/\textit{token} \\
+Placa & XIAO ESP32-S3 & ESP32-S3-N32R16V \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Verificação numérica e comportamental no dispositivo}
+\label{sec:onchip}
+
+O \textit{firmware} embute um teste-ouro com 8 \textit{tokens} e 64 logits. Comparado à reconstrução do mesmo \texttt{model.bin} em Python, o resultado coincide: o top-5 do dispositivo tem os mesmos ids e os mesmos logits, e a NLL do comando \texttt{N} é igual até o quinto decimal nos cinco \textit{prompts} testados, o que mostra que o \textit{forward} em C reproduz a referência. Contra o modelo fp32, os 64 logits do teste-ouro diferem até 1,25 (por exemplo, 4,4718/4,5691 e $-9,5424/-8,4507$) e o top-1 coincide: essa distância é a quantização int4, não a implementação. O teste-ouro valida o \textit{runtime}, e não apenas a exportação.
+
+O teste-ouro cobre apenas 8 \textit{tokens} e não quantifica o custo da quantização. Para isso, comparamos o modelo fp32 com a reconstrução int4 do mesmo \texttt{model.bin} nos 400 lotes de validação usados na Tabela~\ref{tab:ppl} (438.423 alvos pareados): a perplexidade sobe de 27,72 para 30,00 (+8,22\%, IC95 de 8,03\% a 8,41\% por \textit{bootstrap} de lotes), o top-1 cai de 37,5\% para 36,3\%, 80,3\% das posições mantêm o mesmo \textit{argmax} e o desvio absoluto médio de logit é 0,44. No dispositivo, a NLL do comando \texttt{N} coincide com a da reconstrução int4 até o quinto decimal, e as continuações \textit{greedy} de três \textit{tokens} foram idênticas às do int4 em Python nos cinco \textit{prompts} testados. A quantização, portanto, preserva a geração de curto prazo, mas não é neutra em perplexidade; como a medição agregada é feita no PC sobre o mesmo \texttt{model.bin}, ela isola o efeito da quantização do \textit{firmware}.
+
+O comando \texttt{N} faz \textit{teacher forcing} no dispositivo e devolve a NLL média e o acerto de top-1, permitindo medir perplexidade pós-quantização sem GPU. A Tabela~\ref{tab:onchip} mostra aberturas de 16 \textit{tokens} de documentos de validação e de treino. O contraste é o resultado mais informativo do experimento de borda: em documento de treino com texto repetitivo, a perplexidade cai a 1,14 com 15 acertos em 15 --- memorização literal ---, enquanto os demais documentos de treino ficam em 65--93 e os de validação em 16--300. Ou seja, o modelo aprendeu a estatística do corpus (3,31 nats contra 8,32 do acaso uniforme sobre 4096 símbolos, uma redução de 149$\times$ em perplexidade) e decora documentos vistos, mas generaliza mal para o início de documentos novos, que é justamente a região usada pelo \texttt{\_pack} do treino.
+
+\begin{table}[htbp]
+\caption{NLL por \textit{token} medida no ESP32-S3 (16 \textit{tokens} de abertura)}
+\label{tab:onchip}
+\begin{center}
+\footnotesize
+\begin{tabular}{llrrr}
+\toprule
+\textbf{Tipo} & \textbf{Início do documento} & \textbf{ppl} & \textbf{ppl fp32} & \textbf{top-1} \\
+\midrule
+val & ``Manhattan Inst\ldots'' & 16,5 & 15,3 & 7/15 \\
+val & ``JBoss AOP\ldots'' & 157,4 & 133,3 & 2/15 \\
+val & ``8 moves that\ldots'' & 299,8 & 348,1 & 1/15 \\
+treino & ``In the Garden\ldots'' & 92,7 & --- & 3/15 \\
+treino & ``Upton Sinclair\ldots'' & 65,1 & --- & 3/15 \\
+treino & ``you are viewing\ldots'' & 1,14 & --- & 15/15 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+A geração \textit{greedy} no dispositivo é coerente com isso: a partir de ``The United States is'', o modelo produz ``the first to make the world a better'' em 8 \textit{tokens}, a 4,9\,s por \textit{token} gerado (o custo por \textit{token} é maior que os 656\,ms do \textit{forward} porque, sem cache de KV, cada passo reprocessa todo o prefixo). Em consultas isoladas, o top-5 do dispositivo e o do fp32 trocam apenas posições vizinhas --- por exemplo, \texttt{\_the} e \texttt{\_a} com 6,18 e 5,88 contra 6,40 e 6,54 ---, e o terceiro colocado coincide.
+
+\section{Discussão}
+\label{sec:disc}
+
+\subsection{Onde está a diferença de magnitude}
+
+Os resultados permitem localizar a diferença sem atribuí-la a uma única causa. No artigo, o banco é treinado por 1,1 trilhão de \textit{tokens}; aqui, 48 milhões, e o contador registra 38.226 atualizações (eventos) concentradas em 3.584 blocos. A distribuição por nível é muito desigual:
+\begin{equation}
+\bar u_1 \approx 681{,}5, \qquad
+\bar u_2 \approx 53{,}0, \qquad
+\bar u_3 \approx 3{,}36 ,
+\label{eq:updates}
+\end{equation}
+porque o nível 3 concentra 77,4\% dos parâmetros do banco e recebe o mesmo número de caminhos por passo que os níveis rasos. Além disso, 19,1\% dos blocos do nível 3 nunca receberam atualização. Um bloco FFN-Mem atualizado 3,4 vezes, em média, dificilmente codifica um fato de cauda longa; o artigo atualiza cada bloco milhares de vezes.
+
+Essa assimetria torna o orçamento uma explicação plausível, mas não demonstrada. Sem ablação por nível e sem um controle de âncora treinada sem banco pelo mesmo orçamento, não é possível separar orçamento, arquitetura e dados.
+
+Há ainda um efeito de teto. A âncora do artigo tem 45,9\% de Avg-CK e 34,1\% de Avg-SK; a nossa, 29,9\% e 21,9\%, próxima do acaso em várias tarefas. Um banco de memória pode recuperar conhecimento que a âncora não tem, mas o ganho depende de a âncora conseguir \emph{usar} a informação injetada --- e um modelo que não aprendeu a tarefa dificilmente converte memória em acurácia. Por fim, o contexto de 512 \textit{tokens}, contra 8.192 no artigo, penaliza tarefas de contexto longo (\textit{coqa}, \textit{squad}) de forma estrutural.
+
+\subsection{O que foi efetivamente reproduzido}
+
+O orçamento de parâmetros confere aritmeticamente; a inicialização nula, a diferenciação esparsa e a travessia completa da árvore (3.584 blocos distintos) foram verificadas. A reprodutibilidade quantitativa ainda é limitada por um único \textit{seed}: o \textit{bootstrap} mede consistência entre lotes, não variância entre treinos.
+
+\subsection{Limitações}
+
+Este é um estudo de reprodutibilidade em escala reduzida. As limitações principais são: um único \textit{seed} por configuração; ausência de âncora treinada sozinha pelo mesmo orçamento e de controle denso com o mesmo número de parâmetros; ausência de ablação por nível do banco; recuperação baseada no \textit{embedding} do documento completo, inclusive o alvo; e um \textit{firmware} que executa apenas a âncora, de modo que a latência e o tráfego atribuídos ao banco seguem estimados. A medição de NLL no dispositivo cobre três documentos por condição, não o corpus: serve como verificação de implementação e como retrato qualitativo, não como estimativa de perplexidade; o custo agregado da quantização foi, por isso, medido no PC sobre a reconstrução int4 do mesmo \texttt{model.bin}. O \textit{bootstrap} cobre variação entre lotes reamostrados, não variância de treino ou de documentos independentes. O Avg-CK cobre 5 das 6 tarefas do artigo, e as duas substituições do \texttt{lm-eval} estão documentadas.
+
+\section{Conclusão}
+\label{sec:conclusion}
+
+Reproduzimos a arquitetura de memórias hierárquicas do artigo de referência em uma escala 10 vezes menor, mantendo os invariantes de orçamento que a definem. O ganho de perplexidade é de 1,04\% atribuível à memória (IC 95\% de 0,86\% a 1,23\% por \textit{bootstrap} de lotes) e 1,62\% no total, mas continua 16,7 vezes menor que os 17,4\% reportados e não se traduz em ganho de benchmark neste modelo. O banco atualiza 3.584 dos 4.368 blocos, com média de 3,36 atualizações por bloco no nível 3, que concentra 77,4\% dos parâmetros. O orçamento permanece uma explicação plausível para a diferença, porém não isolada: são necessários controles de âncora, controle denso e ablação por nível para atribuí-la causalmente. No dispositivo, a âncora executa a 656\,ms por \textit{token} (1,53\,tok/s) e o cartão de 230,09\,MiB é aceito ou recusado por \textit{fingerprint}, o que torna a troca de banco sem regravar a \textit{flash} uma propriedade verificável; a NLL medida no próprio microcontrolador (perplexidade de 1,14 em documento memorizado e de 16,5 a 300 em aberturas de validação) mostra que ele decora o corpus e generaliza mal para inícios de documentos novos; no conjunto completo de validação, a quantização int4 eleva a perplexidade de 27,72 para 30,00 (+8,2\%), preservando a geração de curto prazo, mas não a perplexidade.
+
+Como trabalhos futuros, propomos: (i) repetir treino e avaliação com múltiplas \textit{seeds}; (ii) incluir uma âncora treinada sem banco pelo mesmo orçamento e controle denso de mesmo número de parâmetros; (iii) fazer ablações por nível e estratificar blocos tocados/não tocados; (iv) avaliar retrieval usando apenas o prefixo causal; (v) explorar fatos de cauda longa com \textit{buckets} de frequência; (vi) portar o roteamento por centróides e a soma FFN-Mem para o \textit{firmware}, com cache de KV e \textit{fetch} assíncrono do cartão, para medir em hardware o efeito hoje observado só em Python.
+
+\section*{Agradecimentos}
+O autor agradece ao Prof. Díbio (UnB) pela orientação e aos autores do artigo de referência pela descrição detalhada do método. Os experimentos foram executados em uma GPU RTX 3060 \textit{Laptop} de 6\,GB.
+
+\section*{Declaração de Uso de Ferramentas de Inteligência Artificial}
+
+\textbf{DECLARAÇÃO DE USO DE INTELIGÊNCIA ARTIFICIAL GENERATIVA}
+
+\emph{Em conformidade com a Portaria CNPq nº 2.664/2026 e a Portaria CNPq nº 3.004/2026.}
+
+Para fins de transparência e observância às diretrizes de integridade na atividade científica estabelecidas pelo Conselho Nacional de Desenvolvimento Científico e Tecnológico (CNPq), declaro que ferramentas de Inteligência Artificial (IA) generativa foram utilizadas na elaboração deste documento, conforme detalhado abaixo:
+
+\begin{itemize}
+    \item \textbf{Ferramenta utilizada e versão:} DeepSeek-V4.1-Flash-1017.
+    \item \textbf{Etapas da pesquisa ou produção:} apoio à implementação e à depuração de código; estruturação preliminar de tópicos; organização do manuscrito; revisão gramatical e estilística; e atualização de partes textuais deste relatório.
+    \item \textbf{Finalidade específica:} assistência à organização das ideias e à clareza textual; sugestão de alterações estruturais e redacionais; apoio à elaboração e à depuração de scripts em Python e C utilizados no pré-treino, na avaliação, na quantização e no \textit{firmware}; e auxílio na revisão da apresentação técnica dos métodos, resultados e limitações.
+\end{itemize}
+
+\textbf{Termo de Responsabilidade e Integridade:}
+
+Declaro ainda que:
+
+\begin{enumerate}
+    \item Nenhum sistema ou ferramenta de IA figura como autor ou coautor desta obra.
+    \item Todo o conteúdo gerado ou sugerido pela ferramenta listada passou por revisão, verificação factual, conferência das referências bibliográficas e validação científica integral sob responsabilidade humana.
+    \item Nenhum dado sigiloso, pessoal protegido pela Lei Geral de Proteção de Dados (LGPD), inédito de terceiros ou material submetido à avaliação por pares foi inserido na ferramenta de IA generativa.
+    \item Assumo total responsabilidade ética, técnica e legal pela originalidade, precisão e integridade de todas as informações apresentadas neste trabalho.
+\end{enumerate}
+
+Brasília, DF, 6 de dezembro de 2026.
+
+\vspace{1.5cm}
+
+\noindent\begin{tabular}{p{0.45\textwidth}}
+\hline
+Assinatura
+\end{tabular}
+
+\vspace{0.3cm}
+
+\noindent \textbf{Thiago Almeida Siqueira} \\
+\textit{Universidade de Brasília (UnB) --- Departamento de Ciência da Computação} \\
+\textit{Matrícula: 262114616}
+
+\begin{thebibliography}{99}
+
+\bibitem{vaswani2017}
+A. Vaswani \textit{et al.}, ``Attention is all you need,'' in \textit{Advances in Neural Information Processing Systems (NIPS)}, 2017.
+
+\bibitem{kaplan2020}
+J. Kaplan \textit{et al.}, ``Scaling Laws for Neural Language Models,'' \textit{arXiv preprint arXiv:2001.08361}, 2020.
+
+\bibitem{hoffmann2022}
+J. Hoffmann \textit{et al.}, ``Training Compute-Optimal Large Language Models,'' \textit{arXiv preprint arXiv:2203.15556}, 2022.
+
+\bibitem{pouransari2026}
+H. Pouransari, D. Grangier, C. Thomas, M. Kirchhof, and O. Tuzel, ``Pretraining with hierarchical memories: Separating long-tail and common knowledge,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2026.
+
+\bibitem{lewis2020}
+P. Lewis \textit{et al.}, ``Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 2020.
+
+\bibitem{borgeaud2022}
+S. Borgeaud \textit{et al.}, ``Improving Language Models by Retrieving from Trillions of Tokens,'' in \textit{Proc. International Conference on Machine Learning (ICML)}, 2022.
+
+\bibitem{wu2022}
+Y. Wu, M. N. Rabe, D. Hutchins, and C. Szegedy, ``Memorizing Transformers,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2022.
+
+\bibitem{gemma2024}
+Gemma Team, ``Gemma 2: Improving open language models at a practical size,'' \textit{arXiv preprint arXiv:2408.00118}, 2024.
+
+\bibitem{eldan2023}
+R. Eldan and Y. Li, ``TinyStories: How Small Can Language Models Be and Still Speak Coherent English?,'' \textit{arXiv preprint arXiv:2305.07759}, 2023.
+
+\bibitem{frantar2023}
+E. Frantar, S. Ashkboos, T. Hoefler, and D. Alistarh, ``GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2023.
+
+\bibitem{li2024dclm}
+J. Li \textit{et al.}, ``DataComp-LM: In search of the next generation of training sets for language models,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS) Datasets and Benchmarks Track}, 2024.
+
+\bibitem{reimers2019}
+N. Reimers and I. Gurevych, ``Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks,'' in \textit{Proc. Conference on Empirical Methods in Natural Language Processing (EMNLP)}, 2019.
+
+\bibitem{gao2024lm}
+L. Gao \textit{et al.}, ``A framework for few-shot language model evaluation,'' Zenodo, 2024. [Online]. Available: \url{https://github.com/EleutherAI/lm-evaluation-harness}
+
+\bibitem{herrmann2026toad}
+N. Herrmann, J. Stenkamp, B. Karic, S. Oehmcke, and F. Gieseke, ``Boosted trees on a diet: Compact models for resource-constrained devices,'' in \textit{Proc. International Conference on Learning Representations (ICLR)}, 2026.
+
+\end{thebibliography}
+
+\end{document}

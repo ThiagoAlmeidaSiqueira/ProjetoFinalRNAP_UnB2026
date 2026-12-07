@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Análises de artigos ICLR</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #172033; background: #f3f5f9; }
+    body { margin: 0; }
+    header { background: #172033; color: white; padding: 1.4rem max(1rem, calc((100% - 1300px)/2)); }
+    header h1 { margin: 0 0 .35rem; font-size: 1.45rem; }
+    header p { margin: 0; color: #cad2e2; }
+    main { max-width: 1300px; margin: 1.5rem auto; padding: 0 1rem; }
+    .panel, .table-wrap { background: white; border: 1px solid #e0e5ee; border-radius: 12px; box-shadow: 0 2px 8px #1720330b; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; padding: 1rem; }
+    label { display: grid; gap: .35rem; color: #536078; font-size: .85rem; }
+    input, select, button { border: 1px solid #cbd3df; border-radius: 7px; background: white; padding: .6rem .7rem; font: inherit; }
+    input[type="search"] { min-width: min(320px, 70vw); }
+    button { cursor: pointer; color: white; background: #2857c5; border-color: #2857c5; }
+    button:hover { background: #1d459f; }
+    #status { color: #59667b; margin-left: auto; font-size: .9rem; }
+    .table-wrap { overflow: auto; margin-top: 1rem; }
+    table { border-collapse: collapse; width: 100%; min-width: 850px; }
+    th, td { padding: .75rem .85rem; text-align: left; vertical-align: top; border-bottom: 1px solid #e9edf3; }
+    th { position: sticky; top: 0; background: #f7f8fb; color: #45516a; font-size: .82rem; }
+    tbody tr:hover { background: #f8faff; }
+    .badge { display: inline-block; border-radius: 99px; padding: .2rem .55rem; font-size: .8rem; font-weight: 650; white-space: nowrap; }
+    .fácil { color: #17653b; background: #e4f6eb; }
+    .médio { color: #875500; background: #fff2d6; }
+    .difícil { color: #9d2929; background: #fde8e8; }
+    .error { color: #9d2929; background: #fde8e8; }
+    .title-cell { min-width: 220px; overflow-wrap: anywhere; font-weight: 600; }
+    .summary { min-width: 260px; max-width: 420px; }
+    details { min-width: 190px; }
+    details ul { padding-left: 1.2rem; margin-bottom: 0; }
+    .empty { padding: 2rem; text-align: center; color: #6b7588; }
+    .hint { margin: .8rem .2rem; color: #637087; font-size: .88rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Análises de artigos ICLR 2026</h1>
+    <p>Consulte complexidade, resumo e sugestões de melhoria.</p>
+  </header>
+  <main>
+    <section class="panel controls" aria-label="Carregar e filtrar dados">
+      <label>Arquivo JSONL
+        <input id="file" type="file" accept=".jsonl,.json,.txt,application/json">
+      </label>
+      <label>Complexidade
+        <select id="complexity">
+          <option value="">Todas</option>
+          <option>fácil</option><option>médio</option><option>difícil</option>
+        </select>
+      </label>
+      <label>Buscar
+        <input id="search" type="search" placeholder="Nome, resumo ou justificativa">
+      </label>
+      <button id="loadDefault" type="button">Abrir iclr_analises.jsonl</button>
+      <span id="status" role="status">Selecione o JSONL para começar.</span>
+    </section>
+    <p class="hint">Para navegadores que bloqueiam leitura local, use “Arquivo JSONL” e escolha <code>iclr_analises.jsonl</code>.</p>
+    <section class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Arquivo</th><th>Complexidade</th><th>Justificativa</th><th>Resumo</th><th>Possíveis melhorias</th>
+        </tr></thead>
+        <tbody id="rows"><tr><td class="empty" colspan="5">Nenhum dado carregado.</td></tr></tbody>
+      </table>
+    </section>
+  </main>
+  <script>
+    const records = [];
+    const rows = document.querySelector("#rows");
+    const status = document.querySelector("#status");
+    const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, ch =>
+      ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+
+    function render() {
+      const selected = document.querySelector("#complexity").value;
+      const query = document.querySelector("#search").value.trim().toLocaleLowerCase("pt-BR");
+      const filtered = records.filter(record => {
+        if (selected && record.complexidade !== selected) return false;
+        const searchable = [record.file, record.resumo, record.justificativa,
+          ...(Array.isArray(record.melhorias) ? record.melhorias : [])]
+          .join(" ").toLocaleLowerCase("pt-BR");
+        return searchable.includes(query);
+      });
+      rows.replaceChildren();
+      if (!filtered.length) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td class="empty" colspan="5">${records.length ? "Nenhum resultado para os filtros atuais." : "Nenhum dado carregado."}</td>`;
+        rows.append(tr);
+      } else {
+        const fragment = document.createDocumentFragment();
+        for (const record of filtered) {
+          const tr = document.createElement("tr");
+          const complexity = ["fácil", "médio", "difícil"].includes(record.complexidade)
+            ? record.complexidade : "error";
+          const suggestions = Array.isArray(record.melhorias) ? record.melhorias : [];
+          tr.innerHTML = `
+            <td class="title-cell">${escapeHtml(record.file || "Sem nome")}</td>
+            <td><span class="badge ${complexity}">${escapeHtml(record.complexidade || record.status || "N/D")}</span></td>
+            <td>${escapeHtml(record.justificativa || record.error || "—")}</td>
+            <td class="summary">${escapeHtml(record.resumo || "—")}</td>
+            <td>${suggestions.length ? `<details><summary>${suggestions.length} sugestão(ões)</summary><ul>${suggestions.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>` : "—"}</td>`;
+          fragment.append(tr);
+        }
+        rows.append(fragment);
+      }
+      status.textContent = `${filtered.length} de ${records.length} registro(s)`;
+    }
+
+    function parseJsonl(text) {
+      const parsed = [];
+      const errors = [];
+      text.split(/\r?\n/).forEach((line, index) => {
+        if (!line.trim()) return;
+        try { parsed.push(JSON.parse(line)); }
+        catch { errors.push(index + 1); }
+      });
+      records.splice(0, records.length, ...parsed);
+      render();
+      if (errors.length) status.textContent += ` · ${errors.length} linha(s) inválida(s) ignorada(s)`;
+    }
+
+    document.querySelector("#file").addEventListener("change", async event => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      try { parseJsonl(await file.text()); }
+      catch (error) { status.textContent = `Erro ao ler arquivo: ${error.message}`; }
+    });
+    document.querySelector("#loadDefault").addEventListener("click", async () => {
+      try {
+        const response = await fetch("iclr_analises.jsonl");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        parseJsonl(await response.text());
+      } catch {
+        status.textContent = "Não foi possível abrir automaticamente. Selecione o JSONL no campo acima.";
+      }
+    });
+    document.querySelector("#complexity").addEventListener("change", render);
+    document.querySelector("#search").addEventListener("input", render);
+  </script>
+</body>
+</html>

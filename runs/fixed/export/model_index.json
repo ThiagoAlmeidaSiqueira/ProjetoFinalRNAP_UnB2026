@@ -1,0 +1,1636 @@
+{
+  "model": {
+    "vocab_size": 4096,
+    "d_model": 224,
+    "n_layers": 18,
+    "d_ff": 896,
+    "n_heads": 7,
+    "n_kv_heads": 7,
+    "ctx": 512,
+    "ple_dim": 0,
+    "rope_theta": 10000.0,
+    "rms_eps": 1e-05
+  },
+  "memory": {
+    "k": 16,
+    "levels": 3,
+    "r": [
+      106,
+      26,
+      7,
+      0
+    ],
+    "bank_params": 448000000,
+    "fetch_ratio": 0.11
+  },
+  "index": {
+    "embed.weight": {
+      "offset": 0,
+      "n": 917504,
+      "group": 64,
+      "packed_bytes": 458752,
+      "shape": [
+        4096,
+        224
+      ]
+    },
+    "blocks.0.n1.weight": {
+      "offset": 487424,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.0.attn.wq.weight": {
+      "offset": 487560,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.0.attn.wk.weight": {
+      "offset": 514216,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.0.attn.wv.weight": {
+      "offset": 540872,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.0.attn.wo.weight": {
+      "offset": 567528,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.0.n2.weight": {
+      "offset": 594184,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.0.ffn.w_gate.weight": {
+      "offset": 594320,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.0.ffn.w_up.weight": {
+      "offset": 700944,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.0.ffn.w_down.weight": {
+      "offset": 807568,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.1.n1.weight": {
+      "offset": 914192,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.1.attn.wq.weight": {
+      "offset": 914328,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.1.attn.wk.weight": {
+      "offset": 940984,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.1.attn.wv.weight": {
+      "offset": 967640,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.1.attn.wo.weight": {
+      "offset": 994296,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.1.n2.weight": {
+      "offset": 1020952,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.1.ffn.w_gate.weight": {
+      "offset": 1021088,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.1.ffn.w_up.weight": {
+      "offset": 1127712,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.1.ffn.w_down.weight": {
+      "offset": 1234336,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.2.n1.weight": {
+      "offset": 1340960,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.2.attn.wq.weight": {
+      "offset": 1341096,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.2.attn.wk.weight": {
+      "offset": 1367752,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.2.attn.wv.weight": {
+      "offset": 1394408,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.2.attn.wo.weight": {
+      "offset": 1421064,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.2.n2.weight": {
+      "offset": 1447720,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.2.ffn.w_gate.weight": {
+      "offset": 1447856,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.2.ffn.w_up.weight": {
+      "offset": 1554480,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.2.ffn.w_down.weight": {
+      "offset": 1661104,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.3.n1.weight": {
+      "offset": 1767728,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.3.attn.wq.weight": {
+      "offset": 1767864,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.3.attn.wk.weight": {
+      "offset": 1794520,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.3.attn.wv.weight": {
+      "offset": 1821176,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.3.attn.wo.weight": {
+      "offset": 1847832,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.3.n2.weight": {
+      "offset": 1874488,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.3.ffn.w_gate.weight": {
+      "offset": 1874624,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.3.ffn.w_up.weight": {
+      "offset": 1981248,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.3.ffn.w_down.weight": {
+      "offset": 2087872,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.4.n1.weight": {
+      "offset": 2194496,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.4.attn.wq.weight": {
+      "offset": 2194632,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.4.attn.wk.weight": {
+      "offset": 2221288,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.4.attn.wv.weight": {
+      "offset": 2247944,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.4.attn.wo.weight": {
+      "offset": 2274600,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.4.n2.weight": {
+      "offset": 2301256,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.4.ffn.w_gate.weight": {
+      "offset": 2301392,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.4.ffn.w_up.weight": {
+      "offset": 2408016,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.4.ffn.w_down.weight": {
+      "offset": 2514640,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.5.n1.weight": {
+      "offset": 2621264,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.5.attn.wq.weight": {
+      "offset": 2621400,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.5.attn.wk.weight": {
+      "offset": 2648056,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.5.attn.wv.weight": {
+      "offset": 2674712,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.5.attn.wo.weight": {
+      "offset": 2701368,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.5.n2.weight": {
+      "offset": 2728024,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.5.ffn.w_gate.weight": {
+      "offset": 2728160,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.5.ffn.w_up.weight": {
+      "offset": 2834784,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.5.ffn.w_down.weight": {
+      "offset": 2941408,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.6.n1.weight": {
+      "offset": 3048032,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.6.attn.wq.weight": {
+      "offset": 3048168,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.6.attn.wk.weight": {
+      "offset": 3074824,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.6.attn.wv.weight": {
+      "offset": 3101480,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.6.attn.wo.weight": {
+      "offset": 3128136,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.6.n2.weight": {
+      "offset": 3154792,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.6.ffn.w_gate.weight": {
+      "offset": 3154928,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.6.ffn.w_up.weight": {
+      "offset": 3261552,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.6.ffn.w_down.weight": {
+      "offset": 3368176,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.7.n1.weight": {
+      "offset": 3474800,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.7.attn.wq.weight": {
+      "offset": 3474936,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.7.attn.wk.weight": {
+      "offset": 3501592,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.7.attn.wv.weight": {
+      "offset": 3528248,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.7.attn.wo.weight": {
+      "offset": 3554904,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.7.n2.weight": {
+      "offset": 3581560,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.7.ffn.w_gate.weight": {
+      "offset": 3581696,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.7.ffn.w_up.weight": {
+      "offset": 3688320,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.7.ffn.w_down.weight": {
+      "offset": 3794944,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.8.n1.weight": {
+      "offset": 3901568,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.8.attn.wq.weight": {
+      "offset": 3901704,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.8.attn.wk.weight": {
+      "offset": 3928360,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.8.attn.wv.weight": {
+      "offset": 3955016,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.8.attn.wo.weight": {
+      "offset": 3981672,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.8.n2.weight": {
+      "offset": 4008328,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.8.ffn.w_gate.weight": {
+      "offset": 4008464,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.8.ffn.w_up.weight": {
+      "offset": 4115088,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.8.ffn.w_down.weight": {
+      "offset": 4221712,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.9.n1.weight": {
+      "offset": 4328336,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.9.attn.wq.weight": {
+      "offset": 4328472,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.9.attn.wk.weight": {
+      "offset": 4355128,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.9.attn.wv.weight": {
+      "offset": 4381784,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.9.attn.wo.weight": {
+      "offset": 4408440,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.9.n2.weight": {
+      "offset": 4435096,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.9.ffn.w_gate.weight": {
+      "offset": 4435232,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.9.ffn.w_up.weight": {
+      "offset": 4541856,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.9.ffn.w_down.weight": {
+      "offset": 4648480,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.10.n1.weight": {
+      "offset": 4755104,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.10.attn.wq.weight": {
+      "offset": 4755240,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.10.attn.wk.weight": {
+      "offset": 4781896,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.10.attn.wv.weight": {
+      "offset": 4808552,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.10.attn.wo.weight": {
+      "offset": 4835208,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.10.n2.weight": {
+      "offset": 4861864,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.10.ffn.w_gate.weight": {
+      "offset": 4862000,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.10.ffn.w_up.weight": {
+      "offset": 4968624,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.10.ffn.w_down.weight": {
+      "offset": 5075248,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.11.n1.weight": {
+      "offset": 5181872,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.11.attn.wq.weight": {
+      "offset": 5182008,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.11.attn.wk.weight": {
+      "offset": 5208664,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.11.attn.wv.weight": {
+      "offset": 5235320,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.11.attn.wo.weight": {
+      "offset": 5261976,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.11.n2.weight": {
+      "offset": 5288632,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.11.ffn.w_gate.weight": {
+      "offset": 5288768,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.11.ffn.w_up.weight": {
+      "offset": 5395392,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.11.ffn.w_down.weight": {
+      "offset": 5502016,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.12.n1.weight": {
+      "offset": 5608640,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.12.attn.wq.weight": {
+      "offset": 5608776,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.12.attn.wk.weight": {
+      "offset": 5635432,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.12.attn.wv.weight": {
+      "offset": 5662088,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.12.attn.wo.weight": {
+      "offset": 5688744,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.12.n2.weight": {
+      "offset": 5715400,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.12.ffn.w_gate.weight": {
+      "offset": 5715536,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.12.ffn.w_up.weight": {
+      "offset": 5822160,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.12.ffn.w_down.weight": {
+      "offset": 5928784,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.13.n1.weight": {
+      "offset": 6035408,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.13.attn.wq.weight": {
+      "offset": 6035544,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.13.attn.wk.weight": {
+      "offset": 6062200,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.13.attn.wv.weight": {
+      "offset": 6088856,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.13.attn.wo.weight": {
+      "offset": 6115512,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.13.n2.weight": {
+      "offset": 6142168,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.13.ffn.w_gate.weight": {
+      "offset": 6142304,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.13.ffn.w_up.weight": {
+      "offset": 6248928,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.13.ffn.w_down.weight": {
+      "offset": 6355552,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.14.n1.weight": {
+      "offset": 6462176,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.14.attn.wq.weight": {
+      "offset": 6462312,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.14.attn.wk.weight": {
+      "offset": 6488968,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.14.attn.wv.weight": {
+      "offset": 6515624,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.14.attn.wo.weight": {
+      "offset": 6542280,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.14.n2.weight": {
+      "offset": 6568936,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.14.ffn.w_gate.weight": {
+      "offset": 6569072,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.14.ffn.w_up.weight": {
+      "offset": 6675696,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.14.ffn.w_down.weight": {
+      "offset": 6782320,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.15.n1.weight": {
+      "offset": 6888944,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.15.attn.wq.weight": {
+      "offset": 6889080,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.15.attn.wk.weight": {
+      "offset": 6915736,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.15.attn.wv.weight": {
+      "offset": 6942392,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.15.attn.wo.weight": {
+      "offset": 6969048,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.15.n2.weight": {
+      "offset": 6995704,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.15.ffn.w_gate.weight": {
+      "offset": 6995840,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.15.ffn.w_up.weight": {
+      "offset": 7102464,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.15.ffn.w_down.weight": {
+      "offset": 7209088,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.16.n1.weight": {
+      "offset": 7315712,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.16.attn.wq.weight": {
+      "offset": 7315848,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.16.attn.wk.weight": {
+      "offset": 7342504,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.16.attn.wv.weight": {
+      "offset": 7369160,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.16.attn.wo.weight": {
+      "offset": 7395816,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.16.n2.weight": {
+      "offset": 7422472,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.16.ffn.w_gate.weight": {
+      "offset": 7422608,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.16.ffn.w_up.weight": {
+      "offset": 7529232,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.16.ffn.w_down.weight": {
+      "offset": 7635856,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "blocks.17.n1.weight": {
+      "offset": 7742480,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.17.attn.wq.weight": {
+      "offset": 7742616,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.17.attn.wk.weight": {
+      "offset": 7769272,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.17.attn.wv.weight": {
+      "offset": 7795928,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.17.attn.wo.weight": {
+      "offset": 7822584,
+      "n": 50176,
+      "group": 64,
+      "packed_bytes": 25088,
+      "shape": [
+        224,
+        224
+      ]
+    },
+    "blocks.17.n2.weight": {
+      "offset": 7849240,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    },
+    "blocks.17.ffn.w_gate.weight": {
+      "offset": 7849376,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.17.ffn.w_up.weight": {
+      "offset": 7956000,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        896,
+        224
+      ]
+    },
+    "blocks.17.ffn.w_down.weight": {
+      "offset": 8062624,
+      "n": 200704,
+      "group": 64,
+      "packed_bytes": 100352,
+      "shape": [
+        224,
+        896
+      ]
+    },
+    "norm_f.weight": {
+      "offset": 8169248,
+      "n": 224,
+      "group": 64,
+      "packed_bytes": 128,
+      "shape": [
+        224
+      ]
+    }
+  },
+  "bytes": 8169384,
+  "params": 15376480,
+  "sha256": "06f66bc30fb92898d330bc517d62c9a2071b95258ee0eed5511260a48625bce1",
+  "source_checkpoint_sha256": "9e410cd6f8f66ed7b0a586e2293301e45ddb9d6177c260f3a15f5505c9c326b4",
+  "layout": "int4 simétrico grupo-64, escalas fp16, nibble baixo primeiro"
+}

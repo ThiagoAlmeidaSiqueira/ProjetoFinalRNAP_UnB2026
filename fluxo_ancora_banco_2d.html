@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxo âncora ↔ banco hierárquico (2D)</title>
+<style>
+  :root {
+    --ink: #1f2933; --muted: #5f6b7a; --line: #d7dde5; --paper: #f7f9fb;
+    --attn: #2f5d8a; --ffn: #b5544f; --embed: #1f7a5c; --path: #e08a2e;
+    --l1: #163f63; --l2: #3f7fb3; --l3: #a8c6dd;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--paper); color: var(--ink);
+    display: flex; flex-direction: column; min-height: 100vh;
+  }
+  header {
+    padding: 14px 20px 12px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(#fff, #f2f5f9); display: flex; flex-wrap: wrap;
+    gap: 10px 22px; align-items: center;
+  }
+  h1 { font-size: 1.05rem; margin: 0; font-weight: 650; }
+  header .sub { color: var(--muted); font-size: .8rem; }
+  #controls { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  button, .chip {
+    font: inherit; font-size: .78rem; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 12px;
+    cursor: pointer;
+  }
+  button:hover, .chip:hover { border-color: #b9c4d0; }
+  .chip.active { background: #e8f0f8; border-color: var(--l2); }
+  main { flex: 1; padding: 14px 18px 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  #caption {
+    margin: 6px 4px 10px; min-height: 22px; font-size: .84rem; color: var(--muted);
+    text-align: center;
+  }
+  #caption b { color: var(--ink); }
+  footer {
+    border-top: 1px solid var(--line); padding: 8px 20px; font-size: .74rem;
+    color: var(--muted); background: #fff;
+  }
+  footer code { background: #eef2f7; padding: 1px 5px; border-radius: 4px; }
+
+  svg .panel { fill: #fff; stroke: #e2e8ef; stroke-width: 1.2; }
+  svg .panel-title { font-size: 13px; font-weight: 650; fill: var(--ink); }
+  svg .box { fill: #f8fafc; stroke: #c9d4df; stroke-width: 1.2; }
+  svg .box-label { font-size: 11.5px; fill: var(--ink); }
+  svg .box-sub { font-size: 10px; fill: var(--muted); }
+  svg .muted { fill: var(--muted); font-size: 10.5px; }
+  svg .tag { font-size: 10px; fill: var(--muted); }
+  svg .arrow { stroke: #7c8794; stroke-width: 1.4; fill: none; }
+  svg .layer { fill: #fbfcfd; stroke: #d5dde6; stroke-width: 1; }
+  svg .layer.active { stroke: var(--path); stroke-width: 2; }
+  svg .attn { fill: var(--attn); opacity: .85; }
+  svg .ffn { fill: var(--ffn); opacity: .85; }
+  svg .tap { fill: #7c8794; }
+  svg .tap.active { fill: var(--path); r: 4; }
+  svg .bus { fill: none; stroke-width: 2.4; opacity: .55; }
+  svg .bus.active { opacity: 1; stroke-width: 3.2; }
+  svg .step { transition: opacity .35s ease; }
+  svg .step.dim { opacity: .22; }
+  svg .halo { fill: none; stroke: var(--path); stroke-width: 2.4; opacity: 0; transition: opacity .25s; }
+  svg .halo.on { opacity: 1; }
+  svg .node { fill: #dce6ef; stroke: #b9c9d8; stroke-width: 1; }
+  svg .node.sel { fill: var(--path); stroke: #b96f1d; }
+  svg .node.other { fill: #eef3f8; }
+  svg text { font-family: "Segoe UI", system-ui, sans-serif; }
+  svg .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fluxo da informação: âncora ↔ banco hierárquico</h1>
+  <span class="sub">um documento seleciona um caminho; o bloco traz parâmetros para as 18 camadas</span>
+  <div id="controls">
+    <button id="play">▶ reproduzir fluxo</button>
+    <button class="chip active" data-level="1">nível 1 · r=106</button>
+    <button class="chip" data-level="2">nível 2 · r=26</button>
+    <button class="chip" data-level="3">nível 3 · r=7</button>
+    <button id="reset">redefinir</button>
+  </div>
+</header>
+
+<main>
+  <svg id="diagram" viewBox="0 0 1600 900" role="img"
+       aria-label="Diagrama 2D do fluxo entre a âncora e o banco hierárquico"></svg>
+  <div id="caption">Passe o mouse sobre uma camada ou sobre o bloco para ver a conexão correspondente.</div>
+</main>
+
+<footer>
+  Dimensões: d = 224, d<sub>ff</sub> = 896, L = 18, r = (106, 26, 7); um bloco do banco contém
+  c₀·r = 3·L·d·r parâmetros e alimenta as 18 camadas. Fonte: <code>train_hier_mem.py</code> e
+  <code>runs/fixed</code>.
+</footer>
+
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("diagram");
+const caption = document.getElementById("caption");
+
+const D = 224, DFF = 896, L = 18, K = 16;
+const R = { 1: 106, 2: 26, 3: 7 };
+const PARAMS = { 1: 1282176, 2: 314496, 3: 84672 };
+const LEVEL_COLOR = { 1: "#163f63", 2: "#3f7fb3", 3: "#a8c6dd" };
+const PATH = { 1: 8, 2: 2, 3: 13 };
+const fmt = (n) => n.toLocaleString("pt-BR");
+
+let level = 1;
+
+function el(tag, attrs = {}, parent = svg, text = null) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text !== null) node.textContent = text;
+  parent.appendChild(node);
+  return node;
+}
+function rect(x, y, w, h, cls, parent = svg, rx = 6) {
+  return el("rect", { x, y, width: w, height: h, rx, class: cls }, parent);
+}
+function text(x, y, str, cls, parent = svg, anchor = "start") {
+  const t = el("text", { x, y, class: cls, "text-anchor": anchor }, parent, str);
+  return t;
+}
+function line(x1, y1, x2, y2, cls = "arrow", parent = svg, marker = true, dash = null) {
+  const a = { x1, y1, x2, y2, class: cls };
+  if (marker) a["marker-end"] = "url(#arrow)";
+  if (dash) a["stroke-dasharray"] = dash;
+  return el("line", a, parent);
+}
+function group(id, parent = svg) { return el("g", { id }, parent); }
+
+// ---------------------------------------------------------------- defs
+const defs = el("defs", {});
+const marker = el("marker", {
+  id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5",
+  markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse",
+}, defs);
+el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#7c8794" }, marker);
+
+// ---------------------------------------------------------------- painéis
+function panel(x, y, w, h, title) {
+  const g = group();
+  rect(x, y, w, h, "panel", g, 12);
+  text(x + 14, y + 24, title, "panel-title", g);
+  return g;
+}
+
+// ---- entrada
+const gIn = panel(24, 96, 340, 400, "Entrada (tokens)");
+const gInStep = group("step-entrada", gIn);
+rect(44, 128, 300, 46, "box", gInStep);
+text(56, 149, "documento de texto", "box-label", gInStep);
+text(56, 165, "trecho de até 513 tokens por janela", "box-sub", gInStep);
+line(194, 174, 194, 198, "arrow", gInStep);
+rect(44, 198, 300, 46, "box", gInStep);
+text(56, 219, "tokenização BPE", "box-label", gInStep);
+text(56, 235, "vocabulário de 4.096 peças", "box-sub", gInStep);
+line(194, 244, 194, 268, "arrow", gInStep);
+rect(44, 268, 300, 46, "box", gInStep);
+text(56, 289, "embedding  4096 × 224", "box-label", gInStep);
+text(56, 305, "917.504 parâmetros, amarrado ao cabeçote", "box-sub", gInStep);
+text(44, 360, "cada posição vira um vetor de 224 dims", "muted", gInStep);
+text(44, 378, "e percorre as 18 camadas", "muted", gInStep);
+line(194, 316, 194, 420, "arrow", gInStep);
+
+// ---- camadas
+const gLayers = panel(388, 96, 524, 660, "Âncora · 18 camadas Transformer");
+const topY = 132, stepH = 32.5, layerW = 400;
+const layerY = (i) => topY + i * stepH;
+const taps = [];
+for (let i = 0; i < L; i++) {
+  const y = layerY(i);
+  const g = group(`layer-${i + 1}`, gLayers);
+  g.dataset.layer = String(i + 1);
+  rect(452, y, layerW, 24, "layer", g, 4);
+  text(444, y + 16, `L${i + 1}`, "tag", g, "end");
+  // atenção 25% e FFN 75% do comprimento útil
+  const usable = 330;
+  rect(462, y + 7, usable * 0.25, 10, "attn", g, 2);
+  rect(462 + usable * 0.25 + 6, y + 7, usable * 0.72, 10, "ffn", g, 2);
+  text(462, y - 3, "atenção", "tag", g).setAttribute("font-size", "8.5");
+  text(462 + usable * 0.25 + 6, y - 3, "FFN SwiGLU 896", "tag", g)
+    .setAttribute("font-size", "8.5");
+  const tap = el("circle", { cx: 834, cy: y + 12, r: 3.4, class: "tap" }, g);
+  taps.push(tap);
+  el("circle", { cx: 834, cy: y + 12, r: 8, class: "halo" }, g);
+  if (i < L - 1) line(652, y + 24, 652, layerY(i + 1), "arrow", g, true);
+}
+text(668, 712, "saída", "tag", gLayers);
+line(652, layerY(L - 1) + 24, 652, 716, "arrow", gLayers);
+rect(452, 716, layerW, 30, "box", gLayers, 6);
+text(462, 736, "RMSNorm final  →  cabeçote amarrado  →  4.096 logits", "box-label", gLayers);
+
+// ---- recuperação
+const gRet = panel(944, 96, 632, 300, "Banco · recuperação por documento");
+const gRetStep = group("step-retrieval", gRet);
+rect(964, 128, 280, 40, "box", gRetStep);
+text(976, 153, "documento (a mesma janela de texto)", "box-label", gRetStep);
+line(1104, 168, 1104, 184, "arrow", gRetStep);
+rect(964, 184, 280, 40, "box", gRetStep);
+text(976, 209, "MiniLM-L6  →  vetor de 384 dims", "box-label", gRetStep);
+line(1104, 224, 1104, 240, "arrow", gRetStep);
+rect(964, 240, 280, 40, "box", gRetStep);
+text(976, 265, "travessia gulosa: 3 escolhas de 16", "box-label", gRetStep);
+text(964, 302, "cada nó compara o vetor com 16 centróides", "muted", gRetStep);
+text(964, 318, "e desce para o mais próximo", "muted", gRetStep);
+
+// mini-árvore
+const gTree = group("tree", gRet);
+text(1276, 148, "árvore k = 16 (3 níveis)", "tag", gTree);
+const rows = [
+  { y: 160, n: 16, sel: PATH[1], label: "i₁" },
+  { y: 213, n: 16, sel: PATH[2], label: "i₂" },
+  { y: 266, n: 16, sel: PATH[3], label: "i₃" },
+];
+const cell = 13, gap = 3.4;
+for (const row of rows) {
+  text(1258, row.y + 11, row.label, "tag", gTree, "end");
+  for (let j = 0; j < row.n; j++) {
+    const x = 1276 + j * (cell + gap);
+    el("rect", {
+      x, y: row.y, width: cell, height: cell, rx: 2,
+      class: "node " + (j === row.sel ? "sel" : "other"),
+    }, gTree);
+  }
+}
+const chipY = 322;
+["i₁ = 8", "i₂ = 2", "i₃ = 13"].forEach((s, idx) => {
+  const x = 964 + idx * 96;
+  rect(x, chipY, 86, 26, "box", gRet, 13);
+  text(x + 43, chipY + 17, s, "box-label", gRet, "middle");
+});
+const gFetch = group("step-fetch", gRet);
+rect(1276, 318, 280, 40, "box", gFetch);
+text(1288, 343, "bloco (i₁, i₂, i₃) no microSD · ≈821 KB", "box-label", gFetch);
+
+// ---- anatomia do bloco
+const gBlock = panel(944, 424, 632, 332, "Um bloco do banco = 18 trios (um por camada)");
+const gBlockStep = group("step-block", gBlock);
+text(960, 470, "linha = camada · colunas = gate, up, down", "muted", gBlockStep);
+const colX = [1024, 1144, 1264];
+const colW = 108;
+["gate  r×224", "up  r×224", "down  224×r"].forEach((s, i) => {
+  text(colX[i], 490, s, "tag", gBlockStep);
+});
+for (let i = 0; i < L; i++) {
+  const y = 500 + i * 12.4;
+  const g = group(`slice-${i + 1}`, gBlockStep);
+  g.dataset.layer = String(i + 1);
+  text(1008, y + 8, `L${i + 1}`, "tag", g, "end");
+  for (let c = 0; c < 3; c++) {
+    el("rect", {
+      x: colX[c], y, width: colW, height: 8, rx: 2,
+      fill: c === 2 ? "#8d3e39" : "#b5544f", opacity: 0.8,
+    }, g);
+  }
+  el("circle", { cx: 1390, cy: y + 4, r: 4, class: "halo" }, g);
+}
+text(960, 736, `r = ${R[1]} no nível 1 · ${fmt(PARAMS[1])} params por bloco`, "muted", gBlockStep);
+
+// ---- barramento de conexão
+const gBus = group("step-bus", svg);
+const busX = 906;
+const busMain = el("line", {
+  x1: busX, y1: layerY(0) + 12, x2: busX, y2: layerY(L - 1) + 12,
+  class: "bus", stroke: LEVEL_COLOR[1],
+}, gBus);
+for (const tap of taps) {
+  const y = +tap.getAttribute("cy");
+  el("line", { x1: busX, y1: y, x2: 834, y2: y, class: "bus", stroke: "#7c8794" }, gBus);
+}
+const busLabel = el("text", {
+  x: busX + 22, y: (layerY(0) + layerY(L - 1)) / 2 + 12,
+  class: "tag", "text-anchor": "middle",
+  transform: `rotate(-90 ${busX + 22} ${(layerY(0) + layerY(L - 1)) / 2 + 12})`,
+}, gBus, "54 conexões · 3 × 18");
+
+// ---- fórmula
+const gFormula = group();
+rect(24, 776, 1552, 104, "panel", gFormula, 12);
+text(40, 800, "Junção dentro de cada camada (após o 2º RMSNorm):", "panel-title", gFormula);
+text(40, 828,
+  "FFN_total(x) = W_down·(silu(W_gate·x) ⊙ W_up·x)  +  Σℓ Dℓ·(silu(Gℓ·x) ⊙ Uℓ·x)",
+  "mono", gFormula);
+text(40, 850,
+  "âncora: 224 → 896 → 224     banco: 224 → rℓ → 224     r = 106 + 26 + 7 = 139 unidades extras por camada",
+  "muted", gFormula);
+text(40, 868,
+  "a soma acontece no mesmo espaço de saída (224 dims) e entra no fluxo residual: x ← x + FFN_total(norm(x))",
+  "muted", gFormula);
+
+// ---------------------------------------------------------------- interação
+function setLevel(lv) {
+  level = lv;
+  document.querySelectorAll(".chip").forEach((b) => {
+    b.classList.toggle("active", +b.dataset.level === lv);
+  });
+  document.querySelectorAll("#step-block .muted").forEach((t) => {
+    if (t.textContent.includes("r =")) {
+      t.textContent = `r = ${R[lv]} no nível ${lv} · ${fmt(PARAMS[lv])} params por bloco`;
+    }
+  });
+  busMain.setAttribute("stroke", LEVEL_COLOR[lv]);
+  busMain.setAttribute("stroke-width", "3");
+  busMain.setAttribute("opacity", "1");
+}
+
+function highlightLayer(i) {
+  const g = svg.querySelector(`#layer-${i}`);
+  if (!g) return;
+  svg.querySelectorAll(".layer").forEach((r) => r.classList.remove("active"));
+  g.querySelector(".layer").classList.add("active");
+  svg.querySelectorAll(".halo").forEach((h) => h.classList.remove("on"));
+  const halo = g.querySelector(".halo");
+  if (halo) halo.classList.add("on");
+  const slice = svg.querySelector(`#slice-${i} .halo`);
+  if (slice) slice.classList.add("on");
+  caption.innerHTML = `<b>L${i}</b>: a ativação de 224 dims entra na FFN da âncora ` +
+    `(896 unidades) e recebe, no mesmo ponto, o ramo do banco com r = ${R[level]} ` +
+    `(${fmt(PARAMS[level])} params por camada neste nível).`;
+}
+
+function clearHighlight() {
+  svg.querySelectorAll(".layer").forEach((r) => r.classList.remove("active"));
+  svg.querySelectorAll(".halo").forEach((h) => h.classList.remove("on"));
+}
+
+svg.querySelectorAll("[data-layer]").forEach((g) => {
+  g.addEventListener("pointerenter", () => highlightLayer(+g.dataset.layer));
+  g.addEventListener("pointerleave", () => {
+    clearHighlight();
+    caption.textContent = "Passe o mouse sobre uma camada ou sobre o bloco para ver a conexão correspondente.";
+  });
+});
+
+document.querySelectorAll(".chip").forEach((b) => {
+  b.addEventListener("click", () => setLevel(+b.dataset.level));
+});
+
+// ---------------------------------------------------------------- animação
+[gInStep, gRetStep, gFetch, gBlockStep, gBus].forEach((g) => g.classList.add("step"));
+
+let timer = null;
+const stepIds = ["step-entrada", "step-retrieval", "step-fetch", "step-block", "step-bus"];
+const steps = [
+  { text: "<b>1.</b> O documento é tokenizado (BPE 4.096) e cada posição vira um vetor de 224 dims." },
+  { text: "<b>2.</b> O mesmo documento é resumido pelo MiniLM (384d) e percorre a árvore: 16 → 16 → 16 escolhas." },
+  { text: "<b>3.</b> O caminho (i₁, i₂, i₃) seleciona um bloco por nível; o bloco é lido do microSD (≈821 KB)." },
+  { text: "<b>4.</b> O bloco contém 18 trios gate/up/down — um para cada camada — porque c₀ = 3·L·d." },
+  { text: "<b>5.</b> As 54 conexões (3 níveis × 18 camadas) injetam os ramos no mesmo ponto da FFN de cada camada." },
+  { text: "<b>6.</b> A soma entra no fluxo residual; após 18 camadas, o cabeçote amarrado produz os 4.096 logits." },
+];
+
+function resetSteps() {
+  stepIds.forEach((id) => {
+    const g = document.getElementById(id);
+    if (g) g.classList.remove("dim");
+  });
+  caption.textContent = "Passe o mouse sobre uma camada ou sobre o bloco para ver a conexão correspondente.";
+}
+
+function showStep(k) {
+  const last = k >= steps.length - 1;
+  stepIds.forEach((id, i) => {
+    const g = document.getElementById(id);
+    if (g) g.classList.toggle("dim", !last && i !== k);
+  });
+  caption.innerHTML = steps[k].text;
+}
+
+document.getElementById("play").addEventListener("click", () => {
+  if (timer) { clearInterval(timer); timer = null; }
+  let k = 0;
+  showStep(k);
+  timer = setInterval(() => {
+    k++;
+    if (k >= steps.length) { clearInterval(timer); timer = null; return; }
+    showStep(k);
+  }, 1700);
+});
+
+document.getElementById("reset").addEventListener("click", () => {
+  if (timer) { clearInterval(timer); timer = null; }
+  resetSteps();
+  clearHighlight();
+  setLevel(1);
+});
+
+setLevel(1);
+</script>
+</body>
+</html>

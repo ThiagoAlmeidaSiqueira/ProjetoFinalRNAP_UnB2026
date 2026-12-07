@@ -1,0 +1,26 @@
+{
+  "model": {
+    "vocab_size": 4096,
+    "d_model": 224,
+    "n_layers": 18,
+    "d_ff": 896,
+    "n_heads": 7,
+    "n_kv_heads": 7,
+    "ctx": 512,
+    "ple_dim": 0,
+    "rope_theta": 10000.0,
+    "rms_eps": 1e-05
+  },
+  "memory": {
+    "k": 16,
+    "levels": 3,
+    "r": [
+      92,
+      23,
+      6,
+      0
+    ],
+    "bank_params": 448000000,
+    "fetch_ratio": 0.11
+  }
+}

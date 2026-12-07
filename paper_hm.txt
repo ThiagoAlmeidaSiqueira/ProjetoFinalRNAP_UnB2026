@@ -1,0 +1,2238 @@
+Published as a conference paper at ICLR 2026
+PRETRAINING WITH HIERARCHICAL MEMORIES:
+SEPARATING LONG-TAIL AND COMMON KNOWLEDGE
+Hadi Pouransari1, David Grangier2, C Thomas2, Michael Kirchhof2 & Oncel Tuzel2
+1Work done while at Apple
+2Apple
+pouransari@gmail.com
+otuzel@apple.com
+ABSTRACT
+The impressive performance gains of modern language models currently rely on
+scaling parameters: larger models store more world knowledge and reason bet-
+ter.
+Yet compressing all world knowledge into parameters is unnecessary, as
+only a fraction is used per prompt, and impractical for edge devices with limited
+inference-time memory and compute. We address this shortcoming by a memory-
+augmented architecture and a pretraining strategy aligned with existing hardware
+paradigms. We introduce small language models that access large hierarchical
+parametric memory banks encoding world knowledge. Our pretraining learns to
+store long-tail world knowledge in the memory parameters, while the small lan-
+guage model acts as an anchor capturing common knowledge and general rea-
+soning abilities. Through trillion-token-scale experiments, we show significant
+gains: a 160M-parameters model augmented with an 18M-parameters memory
+fetched from a 4.6B memory bank obtains comparable performance to a regular
+model with more than 2× the parameters. We study the optimal type and size of
+parametric memories in transformers, scaling them to over 21B parameters. We
+find that our proposed hierarchical feed-forward memories work robustly across
+transformer architectures, whether added during pretraining or post-hoc.
+1
+INTRODUCTION
+Frontier large language models (LLMs) have advanced significantly in recent years, demonstrating
+strong capabilities across both world knowledge and reasoning tasks. These improvements have
+largely been driven by scaling the number of parameters and training tokens. However, limited
+results exist on the role of model parameter count in each specific aspect, and on whether knowledge
+and reasoning can be disentangled.
+􀆪
+World Knowledge
+anchor 
+model
++
+single 
+model
+(pre-training dataset)
+baseline
+ours
++ memory 
+The atomic number of [Silicon] is …
+160M
+410M
+1.4B
+Exact Match (%)
+0
+25
+50
+75
+100
+baseline
++memory
+Figure 1: Left: Schematic of pretraining-with-memories: some parameters are always used (an-
+chor parameters), others are fetched per input document (memory parameters). Middle: Accuracy
+improvement over baseline when ≃10% of parameters are allocated as memories for a knowledge-
+intensive task (predicting the atomic numbers of elements), using models with 160M, 410M, and
+1.4B parameters, corresponding to rows A2, B2, and C2 in Table 1. Right: Elements sorted by
+their frequency of appearance in the DCLM-Baseline dataset (5 buckets, each with ≃24 elements).
+With the proposed pretraining-with-memories, we observe significant improvements, especially on
+long-tail data. While the baseline 1.4B model has only 17% accuracy on the least frequent element
+bucket, augmenting it with only 10% memory parameters increases the accuracy to 83%.
+1
+Published as a conference paper at ICLR 2026
+LLMs memorize many facts in their parameters during pretraining (Roberts et al., 2020), most of
+which are long-tail knowledge, overly specific, and unnecessary for the intended use. For example,
+part of the parameters of the Qwen3-2B (Yang et al., 2025) model store the fact that Albert Einstein
+was born on March 14, 1879, a detail that is not essential for executing on-device personal assis-
+tant tasks, yet is permanently loaded into RAM and considered in each computation. Ideally, this
+capacity would be utilized for reasoning and commonsense abilities.
+We propose to use a base model as an anchor to capture common knowledge and reasoning ca-
+pabilities and augment it with a memory bank that dedicates a large set of memory parameters to
+long-tail knowledge. In this work we focus on capturing long-tail world knowledge with parametric
+memories, leaving improvements to the anchor’s reasoning capabilities to future work. In Fig. 1,
+we illustrate this through a representative knowledge-intensive task: predicting the atomic num-
+ber of elements. Baseline pretraining performance degrades for samples with lower frequency in
+the pretraining data. This degradation is attributed to catastrophic forgetting (Toneva et al., 2018),
+which arises from destructive gradient updates caused by dissimilar content (Ghosal et al., 2025)
+applied to the same set of parameters. In contrast, in the proposed approach, memory parameters are
+activated and updated only on sequences of similar topics, thereby reducing susceptibility to forget-
+ting. Besides training dynamics advantages, separating long-tail knowledge into dedicated memory
+parameters offers several additional benefits, as discussed below.
+Runtime efficiency: For on-device deployment of LLMs, the main bottleneck is the availability of
+large and fast memory. Methods such as mixture-of-experts (Shazeer et al., 2017) (MoEs) improve
+compute efficiency by activating only a fraction of the feed-forward modules. Still, MoEs require
+on-demand random access to the full set of experts at every layer and for every token, such that
+all model parameters remain loaded, not just the active ones. This makes on-device deployment
+of MoEs challenging. In contrast to MoE models, which require refreshing the majority of their
+parameters (experts) at every token, in our proposed method, depending on the context, only the
+required knowledge parameters (about 10% of the model) are fetched and attached to the anchor
+model (see Fig. 2). This allows fast on-device memory to be used primarily for anchor model
+parameters, while knowledge parameters are stored in a slower but larger storage. Furthermore,
+we learn knowledge in the form of hierarchical memories, allowing inference to naturally align
+with existing device memory hierarchies (RAM, flash storage, external disk) and benefit from their
+compositionality over a session of interaction with the model (see Fig. 5).
+Training efficiency: A key bottleneck in large-scale distributed training of standard LLMs is the
+need to communicate large gradient tensors between compute nodes. In the proposed approach,
+during pretraining, based on the content of documents in a batch, only a small fraction of memory
+bank parameters is retrieved and updated together with the anchor model parameters. As a result, the
+gradients are highly sparse, which substantially reduces node-to-node communication. This property
+makes the proposed method well-suited for co-locating training data and compute in massively
+distributed setups, similar to branch-train-merge (BTM) methods (Li et al., 2022; Gururangan et al.,
+2023a). For instance, pretraining an anchor model with 160 million parameters and 4.6 billion
+memory parameters requires less than 1.7× the compute budget of training a 160M model alone.
+Privacy and knowledge editing: Separating knowledge and reasoning abilities enables a direct map-
+ping between training tokens and specific subsets of parameters (memories). Ownership of training
+data tokens can therefore be linked to ownership of the corresponding memories. This makes it pos-
+sible to remove or edit certain data from the model by deleting or updating the associated memory
+parameters, or to restrict access to specific memories while keeping the anchor model public. Al-
+though knowledge editing and privacy are not the focus of this paper, we present preliminary results
+on the effect of memory blocking in Section 4. The proposed approach also allows creating new
+memories from new data after pretraining, as shown in Section 4. Through this mechanism, a strong
+public reasoning model can be readily augmented with memories built from large private user data
+or organizational databases, providing a more efficient alternative to very long contextual memories.
+Our main contributions are transformer architectures augmented with large hierarchical memories
+(Fig. 2) and a clustering-based pretraining method (Section 2.1), through which long-tail knowledge
+is automatically incorporated into the memory bank. We, for the first time, systematically examine
+how different memory types (Fig. 3), depths (Fig. 3d), sizes (Fig. 4a), positions (Table 12), and
+memory-to-model ratios (Fig. 4b) affect performance. We further analyze the runtime efficiency of
+2
+Published as a conference paper at ICLR 2026
+When was Albert Einstein born?
+Anchor model 
+block θ
+He was born on March 14, 1879.
+Memory retriever R
+x =
+Hierarchical memory bank: 
+JEOSUcrQ/3DjQhG3/os7/8ZMOwtPRByOdecnKChDNtXPfbWVldW9/YLG2Vt3d29/YrB4dtLVNFaItILlU3wJpyJmjLMNpN1EUxwGnWB8k/udR6o0k+LeTBLqx3goWMQINlZ6AeSh3oS2yvrTAeVqltzZ0DLxCtIFQo0B5WvfihJGlNhCMda9zw3MX6GlWGE02m5n2qaYDLGQ9qzVOCY
+aj+bpZ6iU6uEKJLKHmHQTP29keFY59HsZIzNSC96ufif10tNdOVnTCSpoYLMH4pSjoxEeQUoZIoSwyeWYKYzYrICtMjC2qbEvwFr+8TNrnNa9eq9dVBvXR0lOIYTOAMPLqEBt9CEFhBQ8Ayv8OY8OS/Ou/MxH1xip0j+APn8wckuZLz</latexit>W
+Level 1 (16 clusters)
+Level 2 (256 clusters)
+Level 3 (4k clusters)
+Level 4 (65k clusters)
+Fetched memory
+R(x; W )
+× L
++
+Blocks
+W 1,i1
+5haVKSVBi1B/8VLx4U8eq/4c3/xnTrQTcfhDze+/3IywsSRpV2nG9rZXVtfWOzslXd3tnd27cPDrtKpBKTDhZMyH6AFGUk46mpF+IgmKA0Z6weSm8HsPRCoq+L2eJsSL0YjTiGKkjeTbx8NAsFBNY3NlvdzPGhfUb+S+XPqzgxwmbglqYESbd/+GoYCpzHhGjOk1MB1Eu1lSGqK
+Gcmrw1SRBOEJGpGBoRzFRHnZLH8Oz4wSwkhIc7iGM/X3RoZiVUQ0kzHSY7XoFeJ/3iDV0bWXUZ6kmnA8fyhKGdQCFmXAkEqCNZsagrCkJivEYyQR1qayqinBXfzyMuk26m6z3ry7rLWaZR0VcAJOwTlwRVogVvQBh2AwSN4Bq/gzXqyXqx362M+umKVO0fgD6zPHwvJlhc=</latex
+it>W 2,i2
+03QLS5OSpMKoPfivePGgiFf/DW/+N6bDr5IOTx3u9HXl6QMKq043xbpZXVtfWN8mZla3tnd8/eP+gokUpM2lgwIXsBUoRTtqakZ6iSQoDhjpBuObwu8+EKmo4Pd6khAvRkNOI4qRNpJvHw0CwUI1ic2VdXM/q59Tv57dtWpOVPAZeLOSRXM0fLtr0EocBoTrjFDSvVdJ9Fe
+hqSmJG8MkgVSRAeoyHpG8pRTJSXTfPn8NQoIYyENIdrOFV/b2QoVkVEMxkjPVKLXiH+5/VTHV17GeVJqgnHs4eilEtYFEGDKkWLOJIQhLarJCPEISYW0q5gS3MUvL5PORc1t1Bp3l9VmY15HGRyDE3AGXHAFmuAWtEAbYPAInsEreLOerBfr3fqYjZas+c4h+APr8wcO15YZ
+</latexit>W 3,i3
+W 4,i4
+Figure 2: Proposed architecture: For a given context x (such as a question text), the memory
+retriever module selects relevant parameters from a large set of memory bank parameters. These
+memory parameters are organized hierarchically based on the hierarchical clustering of the pretrain-
+ing data (with up to 164 ≃65k clusters at level 4) . The anchor model, together with the retrieved
+memories, then responds to the question.
+the proposed method in relation to hardware storage hierarchies (Section 3). Memory learning is
+scaled to banks containing up to 21B parameters.
+In this work, we focus on demonstrating the effectiveness of the proposed parametric memories
+in capturing long-tail world knowledge during pretraining. The results show consistent improve-
+ments over baseline pretraining (Table 1) as well as over raw contextual memories. We further show
+that the proposed parametric memories can be combined with methods such as retrieval-augmented
+generation (Table 5) for additional gains. In Table 4, we also demonstrate robust applicability to
+arbitrary transformer architectures as a post-hoc augmentation. Finally, we show that with approx-
+imately 10% additional parameters retrieved from the memory bank, we observe improvements on
+knowledge-specific tasks from 34.1% →40.3% for a 160M model and from 40.9% →45.9% for a
+410M model, confirming the runtime benefits of the proposed approach (achieving the performance
+of a model with more than 2× the runtime parameters).
+2
+PRETRAINING WITH MEMORIES
+Consider a language model with parameters θ, called anchor parameters, a large bank of memory
+parameters W , and a retriever module R that, given a context x, fetches only the relevant mem-
+ory parameters R(x; W ) from the memory bank. During pretraining, we optimize the next token
+prediction loss for each document x in the dataset D:
+L(x) = −
+X
+t
+log Pθ,R(x;W )(xt | x<t),
+(1)
+where Pθ,R(x;W )(xt | x<t) is the model’s output probability distribution over the vocabulary for
+token t in document x, given its previous tokens, using anchor parameters θ augmented with the
+retrieved memory parameters R(x; W ).
+In terms of parameter counts, we generally assume |R(x; W )| ≪|θ| ≪|W |. Therefore, with the
+training objective in Eq. (1), the memory bank parameters W are updated only sparsely. Intuitively,
+we expect R(x; W ) to retrieve the same subset of parameters from W for inputs x that are seman-
+tically similar. As a result, memory parameters receive gradients primarily from documents with
+related content, mitigating forgetting (Ghosal et al., 2025) and enabling them to efficiently memo-
+rize long-tail world knowledge. In contrast, θ receives gradients for all x ∈D and is expected to
+primarily capture common knowledge and general reasoning capabilities.
+At inference time, the model uses only |θ| + |R(x; W )| parameters, introducing only a minor
+overhead compared to a model that relies solely on θ. Fig. 2 presents the overall architecture.
+We next describe the construction of each component in this framework.
+2.1
+CLUSTERING-BASED MEMORY RETRIEVER
+Hierarchical clustering: Given a pretraining dataset D, we use an off-the-shelf text embedding
+model ϕ to map each document x ∈D to ϕ(x) ∈Rc. We then perform hierarchical clustering using
+3
+Published as a conference paper at ICLR 2026
+the document embeddings: first, we divide the documents into k clusters using k-means; next, we
+further subdivide each cluster into k sub-clusters, and continue this process for p levels. Finally,
+we obtain kl nested clusters at each level. In this paper, we cluster the DCLM-baseline dataset (Li
+et al., 2024) with 3.2 billion documents into a hierarchy with p = 4 levels and dividing factor of
+k = 16 resulting in 16, 162, 163, and 164 clusters at levels 1, 2, 3, and 4, respectively (see Fig. 2).
+We use Sentence-BERT all-MiniLM-L6-v2 embedding model (Reimers & Gurevych, 2019)
+with dimension c = 384. See more details in Appendix C.
+To retrieve a cluster, we map a document x to an index tuple I(x) = (i1, i2, . . . , ip) by traversing
+the clustering tree greedily: at each level l, ϕ(x) is compared to k centroids and the sub-tree corre-
+sponding to the closest (via L2 distance) centroid (il) is then visited. This greedy traversal leads to
+a fast and scalable retrieval within O(pk) comparisons. For our tree of depth p = 4, we denote the
+cluster index as I(x) = (i1, i2, i3, i4). We pre-compute the cluster index for each document in the
+pretraining dataset offline, resulting in no training-time overhead. See details in Appendix A.2. At
+test time, we use the same traversal to get the cluster index for the task context (e.g., question text).
+Hierarchical memories: We assign a memory parameter block to each cluster in a given hierarchi-
+cal clustering tree, denoted by Wl,il ∈Rsl, where l ∈{1, 2, 3, 4} denotes the level, il ∈{1, . . . , kl}
+is the cluster index at level l, and sl is the size of the memory parameter blocks at level l. The mem-
+ory bank W consists of all memory parameter blocks Wl,il. The memory retriever is then:
+R(x; W ) = [W1,i1, W2,i2, W3,i3, W4,i4],
+where I(x) = (i1, i2, i3, i4).
+(2)
+The total number of parameters in the memory bank is |W | = s1k + s2k2 + s3k3 + s4k4, and the
+number of retrieved parameters (fetched memory size) is |R(x; W )| = s1 + s2 + s3 + s4.
+2.2
+INFERENCE WITH PARAMETRIC MEMORIES
+There are multiple ways to add parametric memories R(x; W ) to an anchor model θ, i.e., to
+practically model Pθ,R(x;W )(xt | x<t). We limit our discussion to decoder-only, transformer-
+based (Vaswani et al., 2017) language models. For all memory types, we instantiate them such that
+at the beginning of training they have no effect on the anchor model. See details in Appendix I.
+LoRa-Memories: A popular approach to augment a model with a (small) set of extra parameters
+is to patch its linear layers with low-rank adaptation matrices (LoRa, Hu et al., 2022). We consider
+three types of LoRa memories: LoRa-QK adapts the query and key projection layers, LoRa-VO
+adapts the value and output projection layers, and LoRa-FFN adapts all three linear layers in the
+SwiGLU feed-forward network (FFN) (Shazeer, 2020) with rank r matrices.
+KV-Memories: The knowledge in the context tokens a transformer attends to is ultimately a se-
+quence of KV-caches. A natural extension of providing context knowledge is thus to learn KV-cache
+parameters directly. This can also be seen as a generalization of prefix tuning (Li & Liang, 2021;
+Lester et al., 2021), where only input token embeddings are learned. At each transformer layer,
+data-dependent query tokens cross-attend to r fetched KV memories.
+FFN-Memories: Previous works have argued that transformer-based language models mainly store
+their knowledge in the FFN layers (Geva et al., 2020; Dai et al., 2022; Yao et al., 2022). Inspired by
+this, we introduce FFN memories: we expand the inner dimension of the SwiGLU FFN layers by r
+through concatenation with the fetched memory parameters, which is equivalent to a fast addition.
+The number of parameters sl in a memory block assigned to clusters at level l depends on the mem-
+ory type, the anchor model’s architecture (e.g., hidden dimension, depth, etc.), and the memory block
+size multiplier r (rank for LoRa, number of KV memory tokens, or FFN dimension expansion size).
+Therefore, a hierarchical memory configuration (s1, s2, s3, s4) can be written as c0(r1, r2, r3, r4),
+where c0 is a constant determined by the anchor model architecture and memory type, and rl is the
+memory block size multiplier for memories at level l that we control. For simplicity, we drop the
+constant c0 in the rest of the paper and provide details in Appendix I. In practice, we generally set
+these multipliers so that coarser levels have larger parameter blocks, i.e., r1 ≥r2 ≥r3 ≥r4, or set
+rl = 0 when no memories are assigned to clusters at level l.
+4
+Published as a conference paper at ICLR 2026
+(a)
+(b)
+(c)
+(d)
+Figure 3: Effect of memory type on Specific-Knowledge benchmarks (a) and Wikipedia perplexity
+(b). Effect of memory level on performance as a function of fetched memory (c) and bank size (d).
+3
+DESIGN CHOICES FOR PRETRAINING WITH MEMORIES
+We use DCLM-Baseline (Dai et al., 2022) for training. The dataset contains ≃3.2 billion documents
+(≃4.3 trillion tokens). We cluster the dataset to a tree with 4 levels, having 16, 162, 163, and 164
+clusters at each level. See Appendix A for training details. For evaluation, we consider 13 frequently
+used benchmarks, including multiple-choice and generative tasks. We divide these tasks into two
+groups based on the level of specific knowledge required (see Appendices B and G for details):
+Common-Knowledge (Avg-CK): Lambada-OpenAI (Paperno et al., 2016), BoolQ (Clark et al.,
+2019), SQuAD (Rajpurkar et al., 2016), Winograd (Levesque et al., 2012), CoQA (Reddy et al.,
+2019), and WinoGrande (Sakaguchi et al., 2021).
+Specific-Knowledge (Avg-SK): Hellaswag (Zellers et al., 2019), ArcEasy/Challenge (Clark et al.,
+2018), TriviaQA (Joshi et al., 2017), NaturalQuestions-Open (Lee et al., 2019; Kwiatkowski et al.,
+2019), PIQA (Bisk et al., 2019), and OpenBookQA (Mihaylov et al., 2018).
+For evaluation, we retrieve the memories based only on the question text. As an open-ended gen-
+eration task, we also track the average perplexity on the 2022 English Wikipedia (Wiki-En) with
+≃6.5M samples (4B tokens), where memories are retrieved based on the full Wikipedia document.
+FFN-Memories outperform LoRa and KV memories: In Fig. 3, we compare different memory
+types introduced in Section 2.2. We attach the memories to a pretrained model with 160M param-
+eters (row A1 in Table 1) and train them from scratch for 275B tokens with the loss objective in
+Eq. (1), while the anchor model parameters (θ) are frozen. For this set of experiments, we use a
+single-level memory configuration in the form of (0, s2, 0, 0), corresponding to a total of 162 = 256
+memories, each with size s2, for different values of s2. We observe that FFN-Memories have a sig-
+nificant advantage over other forms of memory across all memory sizes. Based on this observation,
+in the rest of the paper we use only FFN-Memories.
+Accuracy improves with deeper and larger memories: Here, we explore the design space of dif-
+ferent single-level memory configurations (s1, s2, s3, s4), where only one of the sl’s is non-zero.
+The anchor model is pretrained and frozen (row A1 in Table 1) during memory training (see Ap-
+pendix A.3 for details). As shown in Fig. 3c, for a constant fetched memory size (i.e., sl), deeper
+memories yield greater accuracy improvements, as they capture more relevant and detailed informa-
+tion for a given query. In Fig. 3d, we show that performance is a strictly increasing function of total
+5
+Published as a conference paper at ICLR 2026
+memory bank size for all memory configurations, as more capacity becomes available to capture
+long-tail knowledge. Shao et al. (2024) recently made a similar observation for regular RAG setups
+by increasing the size of the datastore from which documents are retrieved. Note that for a fixed total
+memory bank size, a shallower memory corresponds to a larger fetched memory size. Therefore, in
+Fig. 3d, at a fixed memory bank size, shallower memories achieve higher accuracy.
+Hierarchical memories enable an optimal design: Unlike single-level memories used in previous
+experiments, a general hierarchical memory configuration (s1, s2, s3, s4) with possibly multiple
+non-zero values allows independent control of the total memory bank size (P
+l 16lsl) and the size
+of fetched memory parameters at inference time (P
+l sl). For a large total memory bank size with
+a small number of fetched parameters at inference, we can use larger level-3 and level-4 memories.
+Conversely, for a smaller total bank size with more fetched parameters at inference, we can increase
+the sizes of level-1 and level-2 memories.
+From a learning dynamics perspective, in regular language modeling, all parameters are updated at
+every iteration, receiving gradients from a wide range of dissimilar documents in the dataset. As a
+result, long-tail information is often forgotten (Toneva et al., 2018). When training with hierarchi-
+cal memories, however, memory bank parameters at level l are activated 16l times less frequently
+compared to anchor model parameters (which can be considered level-0). Consequently, deeper
+memory bank parameters receive fewer gradient updates, and those updates come from more simi-
+lar content, shielding them from forgetting (Ghosal et al., 2025) and enabling them to learn long-tail
+knowledge. In contrast, shallow memories are updated by many more occurrences of common facts
+in the dataset, giving commonsense knowledge a greater chance to dominate their gradients. This
+leads to effective learning of a hierarchy of memories, that intuitively range from the most common
+knowledge at level 1 to the most specific knowledge at level 4.
+Above, we showed that single-level memories benefit from larger fetch size and bank size. We now
+systematically demonstrate this for a general hierarchical configuration. We evaluate two groups of
+hierarchical memories added to our frozen pretrained 160M model (row A1 in Table 1): one with
+a memory bank size of 4.6B and another with 18.7B, both with configurations spanning between
+1M and 300M fetched parameters (see Appendix A.4 for details). Results in Fig. 4a confirm that
+performance increases strictly with fetched memory size (while keeping bank size fixed) and with
+bank size (while keeping fetched memory size fixed) for the general hierarchical configurations.
+The point with highest accuracy in Fig. 4a corresponds to augmenting a 160M anchor model with
+≃240M fetched memory parameters, achieving 44.5% accuracy on Avg-SK. This is a notable result,
+showing that an anchor+memory model with a total of 400M runtime parameters outperforms a
+regularly trained 410M model (row B1 in Table 1) by 3.6 points. Building on this observation, we
+ask the following question: For a given runtime parameters budget, how many parameters should
+be allocated to the anchor model and how many to the fetched memories?
+To explore this, we train a sequence of anchor models with 260M, 320M, 350M, 370M, 385M, and
+410M parameters, freeze them, and pair them with fetched memories of sizes 150M, 90M, 60M,
+40M, 25M, and 0, respectively, such that the total runtime parameter count for anchor+memory re-
+mains fixed at 410M. All configurations use a 6.3B memory bank (see Appendix A.7). In Fig. 4b, a
+1:10 ratio of fetched memory to anchor model size appears optimal and guides our next experiments.
+However, this observation may not generalize to different runtime, memory bank, and training bud-
+gets, or when the anchor model and memory parameters are co-trained.
+Models with hierarchical memories have on-device deployment advantages. Assuming a von
+Neumann architecture with hardware organized in increasing size and decreasing speed (RAM, flash
+disk, external disk), we can store shallower memory levels (with larger fetch size but smaller bank
+size) on faster components, while offloading deeper levels to slower storage (Alizadeh et al., 2024).
+In the example in Fig. 5 (left), with a hypothetical hardware setup, a hierarchical memory can
+be loaded in 38ms, whereas loading a memory of the same fetch size from a flat bank (stored on
+the external disk due to its excessive total size) takes 198ms—more than 5× longer. Additionally,
+even if both hierarchical and flat memory banks are stored exclusively on the external disk, hierar-
+chical memories still provide a loading speed advantage due to their compositionality. For example,
+when generating different atomic numbers in Fig. 1, the level-1 and level-2 memories remain mostly
+unchanged, and only deeper memories need to be swapped. This takes 47ms, compared to 198ms
+when the entire flat memory must be reloaded, as shown in Fig. 5 (right).
+6
+Published as a conference paper at ICLR 2026
+(a)
+(b)
+Figure 4: (a) Avg-SK accuracy for different hierarchical memories, demonstrating performance
+gain with larger bank size and fetched memory size. (b) Wiki-En perplexity for different fetched
+memory–to–anchor model size ratios, with the optimal point at 1:10. The purple curve shows
+the perplexity of anchor models without memory. The green curves show the perplexity of models
+with memory, with different shades of green corresponding to the progress of memory training.
+Figure 5: Deployment advantages of hierarchical memories. Left: Memory loading latency is
+reduced by using the hardware hierarchy. Right: Latency is reduced by exploiting compositionality
+over time: larger memories for low-level clusters, once loaded, are less likely to need reloading.
+Sensitivity to data clustering. In Table 2 we report sensitivity to the initial data clustering, fixing the
+160M anchor model frozen and a memory configuration with 4.6M fetch size and 4.7B memory bank
+size, so clustering is the only difference between experiments. To assess sensitivity to the embedding
+model, we replace the all-MiniLM-L6-v2 embedding model (Reimers & Gurevych, 2019) with
+GTE-Small Li et al. (2023), which Grangier et al. (2025) show has better clustering performance;
+nonetheless, we observe very small sensitivity in the final model performance. We further study the
+choice of clustering depth p and dividing factor k by considering p = 2 and k = 256, which yields
+slight improvements on knowledge-specific tasks (Table 2). Note that two-level nested clustering
+with dividing factor 16 leads to a suboptimal one-level clustering with dividing factor 256, consistent
+with this observation. In practice, the optimal choice of clustering and memory configuration also
+depends on the underlying hardware hierarchy used to store and fetch the memory bank.
+4
+RESULTS
+In this section, building on the findings from Section 3, we provide a comprehensive set of results
+for different-sized models and compare them with baselines. See Appendix A for training details.
+Starting from a 160M anchor model pretrained regularly (row A1 in Table 1), we add memories with
+the (256, 64, 16, 0) configuration, corresponding to a fetched memory size of ≃18M parameters and
+a total memory bank size of ≃4.6B parameters. When memories are learned with a frozen anchor
+model (row A3), we observe a +5.1 points improvement on Avg-SK compared to A1 and a 2 points
+reduction in Wiki-En perplexity, demonstrating the effectiveness of memories for tasks requiring
+specific knowledge, with only ≃10% additional runtime parameters from fetched memories.
+To ensure a fair comparison, we also train a generic memory with the same size as the fetched
+memories (18M parameters) together with the memory bank parameters. When evaluating with
+7
+Published as a conference paper at ICLR 2026
+generic memory, unlike fetched memories that are retrieved based on context, we simply use the
+anchor+generic memory parameters. This isolates the effect of merely increasing the number of
+parameters and training tokens in the anchor model. Anchor+generic memory scores 34.7% on Avg-
+SK, 4.5 points below fetched memories, showing the benefit of context-based retrieval in isolation.
+We next explore co-training the anchor model parameters (θ) and the memory parameters (W )
+together, as in Eq. (1). For a fair comparison, during training we use the generic memory with prob-
+ability 1/(16 + 1) and the fetched memory with probability 16/(16 + 1), where 16 is the clustering
+division factor. This ensures there is no training bias in favor of the memory bank parameters.
+Row A2 in Table 1 shows co-training results, with Fig. 6a illustrating training curves for A2 and A3
+experiments. A key observation is that when we allow the anchor parameters to be co-trained with
+the memory bank, we obtain greater improvement compared to the case where the anchor model is
+frozen (Avg-SK 39.2% →40.3%). This gain can be attributed to two factors: 1) when co-training,
+the anchor model learns to utilize the memories more effectively compared to when it is frozen, and
+2) the anchor model performance improves simply due to more training. The latter effect should be
+minor if the anchor model is already converged. We provide additional discussion in Appendix E.
+We also explore co-training the anchor model and memory bank together from scratch. Results are
+shown in row A4 of Table 1. Despite using the same total training budget as row A2, A4 shows lower
+performance. This result suggests that memories are learned more effectively after the anchor model
+has been trained to some extent (i.e., the setup of row A2). This is analogous to human memory,
+which develops only after the brain gains semantic understanding, around age 3 (Shaw, 2016).
+Next, we scale the co-training setup of row A2 to anchor models of sizes 410M and 1.4B, corre-
+sponding to rows B2 and C2 in Table 1. These models are paired with memory configurations such
+that the fetched memory is approximately 10% of the anchor model size, corresponding to memory
+bank sizes of 12.7B and 21.1B for the 410M and 1.4B anchor models, respectively. We observe
+similar improvements for these larger models: for Avg-SK, fetched memories outperform generic
+memories by +4.1 points for the 410M and +3.6 points for the 1.4B model.
+Finally, for the 410M model, we train a model regularly (without memories) with the same total
+training budget as row B2 (2.2T tokens). We observe that Avg-CK performance is worse than that
+of the anchor+generic setup in row B2. These preliminary results suggest that when the anchor
+model is co-trained with a large memory bank (as in row B2), long-tail knowledge is offloaded to
+the memories, enabling the anchor model to perform better on common-knowledge tasks.
+Inference cost: In Table 3 we show inference time (ms) for the 1.4B anchor model without and with
+memory (rows C1 and C2 in Table 1) on a H100 NVIDIA GPU. We consider two setups: (1) memory
+bank on GPU High Bandwidth Memory (HBM) and (2) memory bank on CPU DRAM. Routing runs
+on CPU once per generation and adds only minor overhead. With all overheads included (routing,
+fetch, and extra inference flops), the total time increases by less than 10% for a 40-token generation.
+Blocking part of the memory bank: In Fig. 6b, we show the performance of the 410M model
+with memories (row B2 in Table 1) on predicting atomic numbers of elements (see Fig. 1) when the
+best-matching parts of the memory bank are adversarially blocked during retrieval. We observe a
+significant performance drop, from 70% to 20%, when blocking 1/16 of the bank. This preliminary
+result highlights the potential of the proposed approach for applications with privacy goals.
+Failure analysis of retriever: In Appendix J we present analysis of model performance when wrong
+memories are fetched. We observe that even when fetched memories are not the nearest neighbors
+in the clustering, overall performance is on par with or better than the no-memory baseline.
+Adding memory to other pretrained models: We explore the post-hoc addition of parametric
+memories to open-weight models. We span multiple sizes and architectures, namely Gemma 3 270M
+(Gemma Team et al., 2025), Qwen 2.5 0.5B (Yang et al., 2024), and Llama 3.2 1B (Meta AI, 2024).
+We add hierarchical FFN memories of ≃10% the model size post-hoc to pretrained (and frozen)
+anchor models and train the memories for 1.1T tokens on DCLM, see Appendix A.6 for additional
+details. Results are shown in Table 4. As above, the specific knowledge accuracy improves with
+memories. This is consistent across all architectures, showing the generality of adding hierarchical
+memories across all models. Common knowledge remains the same or slightly decreases; potentially
+8
+Published as a conference paper at ICLR 2026
+Row
+Anchor
+model
+Init.
+Seen
+tokens
+Cotrain
+anchor
+Memory
+config
+Bank
+size
+Fetch
+size
+Avg-CK (%) ↑
+Avg-SK (%) ↑
+WikiEn Pplx ↓
+Generic
+Fetched
+Generic
+Fetched
+Generic
+Fetched
+A1
+160M
+Scratch
+1.1T
+n/a
+(0,0,0,0)
+0
+0
+45.9
+34.1
+17.2
+A2
+A1
++1.1T
+Yes
+(256,64,16,0)
+4.6B
+18M
+47.9
+48.7
+35.7
+40.3
+16.7
+14.2
+A3
+A1
++1.1T
+No
+46.6
+47.4
+34.7
+39.2
+16.7
+15.2
+A4
+Scratch
+2.2T
+Yes
+46.6
+46.7
+33.8
+39.6
+17.8
+15.6
+B1
+410M
+Scratch
+1.1T
+n/a
+(0,0,0,0)
+0
+0
+52.3
+40.9
+13.9
+B2
+B1
++1.1T
+Yes
+(512,128,32,0)
+12.7B
+50M
+55.5
+56.1
+41.8
+45.9
+13.8
+12.4
+B3
+Scratch
+2.2T
+n/a
+(0,0,0,0)
+0
+0
+53.2
+41.1
+13.8
+C1
+1.4B
+Scratch
+1.1T
+n/a
+(0,0,0,0)
+0
+0
+61.2
+49.7
+10.8
+C2
+C1
++1.1T
+Yes
+(768,256,16,0)
+21.1B
+153M
+64.4
+64.5
+51.3
+54.9
+11.0
+10.2
+Table 1: Results for pretraining with memories at different scales. See full results in Table 11.
+(a)
+(b)
+Figure 6: (a) Performance improvements on Avg-SK when co-training memories and anchor model
+parameters jointly during training. (b) Effect of blocking parts of the memory bank from retrieval.
+because these models were pretrained on more tuned data mixtures than the simple open-source data
+mixture DCLM that we use in these experiments.
+Comparing with vanilla retrieval-augmented generation: An alternative, yet complementary,
+approach to parametric memory is retrieval-augmented generation (RAG), where relevant texts are
+retrieved from a datastore and prepended to the context (Lewis et al., 2020; Ram et al., 2023; Izacard
+et al., 2023) to improve performance on knowledge-intensive tasks. To study the two memory mech-
+anisms, contextual memories as in RAG and parametric memories as in the proposed approach, in a
+controlled experiment, we use our Sentence-BERT embedding model as the retriever and the DCLM
+training data as the datastore, making the memory mechanism the only difference. We then evaluate
+RAG on the baseline models from rows A1, B1, and C1. See implementation details in Appendix H.
+As shown in Table 5, vanilla retrieval from DCLM performs poorly relative to the baseline models,
+while adding more than 2× runtime FLOPs and requiring large storage for the raw-document data-
+store. This is likely due to the low quality of DCLM (a pretraining dataset) when used as a RAG
+datastore. To give RAG an advantage, we also retrieve from the higher-quality Wiki-En. RAG-Wiki
+improves baseline performance on SK (e.g., from 46.9 to 49.2 for the 1.4B model) while remain-
+ing slightly below baseline on CK. By contrast, learned memories (with ≃10% extra parameters)
+improve both CK and SK, with lower FLOPs overhead. We note that a more sophisticated RAG
+system is possible for instruction-following models after an appropriate post-training stage, and is
+complementary to the proposed pretraining learned-memory approach. The two can be combined
+for additional gains. As a demonstration of this complementarity, combining RAG-Wiki with 10%
+parametric memories for the 410M model in Table 5 boosts AVG-SK performance to 45.7%, sur-
+passing either RAG-Wiki (41.6%) or the proposed parametric memories (44.5%) alone.
+5
+RELATED WORKS
+Databases. (Ahn et al., 2016) use a symbolic knowledge graph, and Borgeaud et al. (2022) introduce
+Retro, augmenting language-model predictions with a large raw-text memory bank. More recently,
+Zhao et al. (2025) propose replacing long-tail knowledge with retrieval to an external knowledge
+base by masking retrieved tokens during pretraining. Limitations of these approaches are scalability
+to large pretraining corpora and low compression rate because the memory stores raw text.
+Parametric memories. Wu et al. (2022) propose memorizing transformers, which use nearest-
+neighbor lookup to sparsely retrieve cached key–value pairs. For efficiency, Eyuboglu et al. (2025)
+9
+Published as a conference paper at ICLR 2026
+Cluster
+Embed.
+Memory
+AVG-CK
+AVG-SK
+config.
+model
+config.
+(%)
+(%)
+p = 4
+MiniLM
+k = 16
+V6
+(64,16,4,1)
+42.8
+36.6
+p = 4
+GTE
+k = 16
+small
+(64,16,4,1)
+42.6
+36.2
+p = 2
+MiniLM
+k = 256
+V6
+(84,1)
+43.1
+37.5
+Table 2: Clustering ablation.
+Num
+tokens
+Model
+setup
+Bank
+Loc.
+Routing
+time
+Fetch
+time
+Prefill and
+Generation time
+Total
+time
+20
+Baseline
+n/a
+n/a
+n/a
+507 ms
+507 ms
+20
+w/ mem.
+HBM
+7 ms
+0
+534 ms
+541 ms
+20
+w/ mem.
+DRAM
+7 ms
+23 ms
+534 ms
+564 ms
+40
+Baseline
+n/a
+n/a
+n/a
+1017 ms
+1017 ms
+40
+w/ mem.
+HBM
+7 ms
+0
+1040 ms
+1047 ms
+40
+w/ mem.
+DRAM
+7 ms
+23 ms
+1040 ms
+1070 ms
+Table 3: Runtime cost comparison on a single H100 GPU.
+Pretrained
+model
+Bank
+size
+Fetch
+size
+Avg-CK
+(%) ↑
+Avg-SK
+(%) ↑
+Atomic
+Number
+Acc. (%) ↑
+Gemma 3 270M
+0
+0
+44.2
+34.3
+1.7
++ memory
+5.9B
+23.2M
+44.8
+38.2
+49.2
+Qwen 2.5 0.5B
+0
+0
+53.9
+40.6
+53.4
++ memory
+11.1B
+43.4M
+52.1
+44.5
+90.4
+Llama 3.2 1B
+0
+0
+58.9
+46.6
+96.6
++ memory
+14.1B
+102.2M
+57.6
+50.5
+96.6
+Table 4: Learning memory on top of pretrained
+open-weight models post-hoc. All trainings use 1.1
+trillion tokens from DCLM.
+Anchor
+model
+Inference
+setup
+Bank
+size
+FLOPs
+Avg-CK
+0-shot
+Avg-SK
+0-shot
+160M
+Baseline
+0
+×1
+43.6
+32.8
+RAG-DCLM
+70 TB
+×2.3
+42.4
+32.6
+RAG-Wiki
+21 GB
+×1.7
+42.4
+35.0
+10% Memory
+9 GB
+×1.11
+45.3
+38.4
+410M
+Baseline
+0
+×1
+48.6
+38.5
+RAG-DCLM
+70 TB
+×2.3
+48.2
+38.1
+RAG-Wiki
+21 GB
+×1.7
+47.3
+41.6
+10% Memory
+25 GB
+×1.1
+52.0
+44.5
+1.4B
+Baseline
+0
+×1
+56.0
+46.9
+RAG-DCLM
+70 TB
+×2.3
+55.8
+46.1
+RAG-Wiki
+21 GB
+×1.7
+55.5
+49.2
+10% Memory
+42 GB
+×1.1
+59.3
+52.4
+Table 5: Comparison with vanilla RAG.
+introduce Cartridges: KV-memories (similar to what we discussed in Section 2.2) that learn a spe-
+cific long document as a more runtime-efficient alternative to in-context learning. We find that KV-
+memories underperform compared to FFN-memories, at least for large-scale memorization. Mem-
+Sinks (Ghosal et al., 2025) uses a type of FFN-memories, where they dedicate a fraction (e.g., 30%)
+of FFN neurons per layer to memorization. However, their goal is to throw those parameters away at
+inference time for privacy and generalization. Our context-dependent memory retrieval is also con-
+ceptually related to instruction-following pruning Hou et al. (2025), which selects the most suitable
+parameters from a larger model based on the task description.
+Mixture of experts. Our approach is related to MoEs (Shazeer et al., 2017). Jelassi et al. (2024)
+show that increasing the number of experts improves memorization while reasoning saturates when
+active parameters are fixed, aligning with our anchor-memory decomposition to balance reasoning
+and knowledge. For privacy, Shi et al. (2025) propose FlexOlmo, combining a publicly trained
+anchor expert with exchangeable domain experts trained on private data. Product key memory
+(PKM) (Lample et al., 2019) can be seen as a sparser MoE that combines two selected expert sets;
+Huang et al. (2024) improve PKM via tensor decomposition, and Berges et al. (2024) augment sub-
+sets of FFN layers with such memory to boost factual benchmarks. These MoE approaches are
+similar in kind to ours, and we expect that some of our insights may carry over. However, our mem-
+ory architecture is vastly different, allowing to offload inactive parameters based on the context, give
+explicit control over memories during both training and inference, and add memories post-hoc.
+6
+DISCUSSION
+Conclusion. We propose pretraining language models with memories to automatically capture long-
+tail world knowledge in large hierarchical memory banks. Small language models augmented with
+memory banks match regular transformers with 2× more parameters. Moreover, we propose and
+analyze several additional potential benefits of this design, including more efficient hardware imple-
+mentation and enhanced data privacy.
+Limitations and future directions. One unexplored direction is the study of optimal scaling law
+formulas for learning memories. Compute-optimal scaling laws developed for dense training (Hoff-
+mann et al., 2022), where training tokens can potentially update all learnable parameters, are not
+necessarily applicable to pretraining with memories, since memory parameters are updated less
+frequently and receive gradients only from a subset of the dataset. We also mainly focused on archi-
+tecture design for memories, and leave architecture search and design of anchor models, including
+dynamic and learned retriever mechanisms, as promising future work. Another future direction is to
+explore methods to improve the anchor model’s reasoning capabilities when co-trained with memo-
+ries. Finally, pretraining with memories can benefit multilingual setups (not considered in this work)
+or other modalities beyond text, such as vision. We leave this investigation for future work.
+10
+Published as a conference paper at ICLR 2026
+REPRODUCIBILITY STATEMENT
+Our implementation is based on the publicly available repository OpenLM (Gururangan et al.,
+2023b), which we will release after the review period. In particular, our proposed memories can
+be added to arbitrary open-weight models and trained on any data of interest. We expect that re-
+leasing this code will enable other researchers to further investigate this direction. To ensure full
+transparency of our setup, especially during the review period, we provide detailed implementation
+descriptions in the supplementary material, including training details in Appendix A, evaluation
+setup in Appendix B, and clustering details in Appendix C.
+ACKNOWLEDGMENTS
+We would like to thank Cheng-Yu Hsieh, Samira Abnar, Stephen Pulman, Karen Khatamifard,
+Chun-Liang Li, and Rick Chang for their feedback.
+REFERENCES
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Ale-
+man, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al. Gpt-4 technical
+report. arXiv preprint arXiv:2303.08774, 2023.
+Sungjin Ahn, Heeyoul Choi, Tanel P¨arnamaa, and Yoshua Bengio. A neural knowledge language
+model.
+ArXiv, abs/1608.00318, 2016.
+URL https://api.semanticscholar.org/
+CorpusID:2600027.
+Keivan Alizadeh, Seyed Iman Mirzadeh, Dmitry Belenko, S Khatamifard, Minsik Cho, Carlo C
+Del Mundo, Mohammad Rastegari, and Mehrdad Farajtabar. Llm in a flash: Efficient large lan-
+guage model inference with limited memory. In Proceedings of the 62nd Annual Meeting of the
+Association for Computational Linguistics (Volume 1: Long Papers), pp. 12562–12584, 2024.
+David Arthur and Sergei Vassilvitskii. k-means++: The advantages of careful seeding. Technical
+report, Stanford, 2006.
+Akari Asai, Zeqiu Wu, Yizhong Wang, Avirup Sil, and Hannaneh Hajishirzi. Self-rag: Learning to
+retrieve, generate, and critique through self-reflection. 2024.
+Vincent-Pierre Berges, Barlas O˘guz, Daniel Haziza, Wen-tau Yih, Luke Zettlemoyer, and Gargi
+Ghosh. Memory layers at scale. arXiv preprint arXiv:2412.09764, 2024.
+Yonatan Bisk, Rowan Zellers, Ronan Le Bras, Jianfeng Gao, and Yejin Choi. Piqa: Reasoning about
+physical commonsense in natural language. In AAAI Conference on Artificial Intelligence, 2019.
+URL https://api.semanticscholar.org/CorpusID:208290939.
+Sid Black, Stella Biderman, Eric Hallahan, Quentin Anthony, Leo Gao, Laurence Golding, Horace
+He, Connor Leahy, Kyle McDonell, Jason Phang, et al. Gpt-neox-20b: An open-source autore-
+gressive language model. arXiv preprint arXiv:2204.06745, 2022.
+Sebastian Borgeaud, Arthur Mensch, Jordan Hoffmann, Trevor Cai, Eliza Rutherford, Katie Milli-
+can, George Bm Van Den Driessche, Jean-Baptiste Lespiau, Bogdan Damoc, Aidan Clark, et al.
+Improving language models by retrieving from trillions of tokens. In International conference on
+machine learning, pp. 2206–2240. PMLR, 2022.
+Christopher Clark, Kenton Lee, Ming-Wei Chang, Tom Kwiatkowski, Michael Collins, and Kristina
+Toutanova.
+BoolQ: Exploring the surprising difficulty of natural yes/no questions.
+In Jill
+Burstein, Christy Doran, and Thamar Solorio (eds.), Proceedings of the 2019 Conference of
+the North American Chapter of the Association for Computational Linguistics: Human Lan-
+guage Technologies, Volume 1 (Long and Short Papers), pp. 2924–2936, Minneapolis, Min-
+nesota, June 2019. Association for Computational Linguistics. doi: 10.18653/v1/N19-1300. URL
+https://aclanthology.org/N19-1300/.
+11
+Published as a conference paper at ICLR 2026
+Peter Clark, Isaac Cowhey, Oren Etzioni, Tushar Khot, Ashish Sabharwal, Carissa Schoenick, and
+Oyvind Tafjord. Think you have solved question answering? try arc, the ai2 reasoning challenge.
+arXiv preprint arXiv:1803.05457, 2018.
+Damai Dai, Li Dong, Yaru Hao, Zhifang Sui, Baobao Chang, and Furu Wei. Knowledge neurons
+in pretrained transformers. In Smaranda Muresan, Preslav Nakov, and Aline Villavicencio (eds.),
+Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume
+1: Long Papers), pp. 8493–8502, Dublin, Ireland, May 2022. Association for Computational
+Linguistics.
+doi: 10.18653/v1/2022.acl-long.581.
+URL https://aclanthology.org/
+2022.acl-long.581/.
+Sabri Eyuboglu, Ryan Ehrlich, Simran Arora, Neel Guha, Dylan Zinsley, Emily Liu, Will Tennien,
+Atri Rudra, James Zou, Azalia Mirhoseini, et al. Cartridges: Lightweight and general-purpose
+long context representations via self-study. arXiv preprint arXiv:2506.06266, 2025.
+Gemma Team, Aishwarya Kamath, Johan Ferret, Shreya Pathak, Nino Vieillard, Ramona Merhej,
+Sarah Perrin, Tatiana Matejovicova, Alexandre Ram´e, Morgane Rivi`ere, et al. Gemma 3 technical
+report. arXiv preprint arXiv:2503.19786, 2025.
+Mor Geva, R. Schuster, Jonathan Berant, and Omer Levy. Transformer feed-forward layers are key-
+value memories. ArXiv, abs/2012.14913, 2020. URL https://api.semanticscholar.
+org/CorpusID:229923720.
+Gaurav R Ghosal, Pratyush Maini, and Aditi Raghunathan. Memorization sinks: Isolating memo-
+rization during llm training. arXiv preprint arXiv:2507.09937, 2025.
+David Grangier, Simin Fan, Skyler Seto, and Pierre Ablin. Task-adaptive pretrained language mod-
+els via clustered-importance sampling. In Proceedings of the International Conference on Learn-
+ing Representations (ICLR), 2025. URL https://doi.org/10.48550/arXiv.2410.
+03735.
+Suchin Gururangan, Margaret Li, Mike Lewis, Weijia Shi, Tim Althoff, Noah A. Smith, and Luke
+Zettlemoyer.
+Scaling expert language models with unsupervised domain discovery.
+ArXiv,
+abs/2303.14177, 2023a.
+URL https://api.semanticscholar.org/CorpusID:
+257756896.
+Suchin Gururangan, Mitchell Wortsman, Samir Yitzhak Gadre, Achal Dave, Maciej Kilian, Wei-
+jia Shi, Jean Mercat, Georgios Smyrnis, Gabriel Ilharco, Matt Jordan, Reinhard Heckel, Alex
+Dimakis, Ali Farhadi, Vaishaal Shankar, and Ludwig Schmidt.
+OpenLM: a minimal but
+performative language modeling (lm) repository, 2023b.
+URL https://github.com/
+mlfoundations/open_lm/. GitHub repository.
+Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza
+Rutherford, Diego de Las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, Tom Hen-
+nigan, Eric Noland, Katie Millican, George van den Driessche, Bogdan Damoc, Aurelia Guy,
+Simon Osindero, Karen Simonyan, Erich Elsen, Oriol Vinyals, Jack W. Rae, and Laurent Sifre.
+Training compute-optimal large language models. In Proceedings of the 36th International Con-
+ference on Neural Information Processing Systems, NIPS ’22, Red Hook, NY, USA, 2022. Curran
+Associates Inc. ISBN 9781713871088.
+Bairu Hou, Qibin Chen, Jianyu Wang, Guoli Yin, Chong Wang, Nan Du, Ruoming Pang, Shiyu
+Chang, and Tao Lei. Instruction-following pruning for large language models. arXiv preprint
+arXiv:2501.02086, 2025.
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang,
+Weizhu Chen, et al. Lora: Low-rank adaptation of large language models. ICLR, 1(2):3, 2022.
+Zihao Huang, Qiyang Min, Hongzhi Huang, Defa Zhu, Yutao Zeng, Ran Guo, and Xun Zhou. Ultra-
+sparse memory network. arXiv preprint arXiv:2411.12364, 2024.
+Gautier Izacard, Patrick Lewis, Maria Lomeli, Lucas Hosseini, Fabio Petroni, Timo Schick, Jane
+Dwivedi-Yu, Armand Joulin, Sebastian Riedel, and Edouard Grave. Atlas: few-shot learning
+with retrieval augmented language models. J. Mach. Learn. Res., 24(1), January 2023. ISSN
+1532-4435.
+12
+Published as a conference paper at ICLR 2026
+Herve Jegou, Matthijs Douze, and Cordelia Schmid.
+Product quantization for nearest neighbor
+search. IEEE transactions on pattern analysis and machine intelligence, 33(1):117–128, 2010.
+Samy Jelassi, Clara Mohri, David Brandfonbrener, Alex Gu, Nikhil Vyas, Nikhil Anand, David
+Alvarez-Melis, Yuanzhi Li, Sham M Kakade, and Eran Malach. Mixture of parrots: Experts
+improve memorization more than reasoning. arXiv preprint arXiv:2410.19034, 2024.
+Mandar Joshi, Eunsol Choi, Daniel Weld, and Luke Zettlemoyer. TriviaQA: A large scale distantly
+supervised challenge dataset for reading comprehension. In Regina Barzilay and Min-Yen Kan
+(eds.), Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics
+(Volume 1: Long Papers), pp. 1601–1611, Vancouver, Canada, July 2017. Association for Com-
+putational Linguistics. doi: 10.18653/v1/P17-1147. URL https://aclanthology.org/
+P17-1147/.
+Tom Kwiatkowski, Jennimaria Palomaki, Olivia Redfield, Michael Collins, Ankur Parikh, Chris
+Alberti, Danielle Epstein, Illia Polosukhin, Jacob Devlin, Kenton Lee, et al. Natural questions: a
+benchmark for question answering research. Transactions of the Association for Computational
+Linguistics, 7:453–466, 2019.
+Guillaume Lample, Alexandre Sablayrolles, Marc’Aurelio Ranzato, Ludovic Denoyer, and Herve
+Jegou. Large memory layers with product keys. Curran Associates Inc., Red Hook, NY, USA,
+2019.
+Kenton Lee, Ming-Wei Chang, and Kristina Toutanova. Latent retrieval for weakly supervised open
+domain question answering. arXiv preprint arXiv:1906.00300, 2019.
+Brian Lester, Rami Al-Rfou, and Noah Constant.
+The power of scale for parameter-efficient
+prompt tuning.
+In Marie-Francine Moens, Xuanjing Huang, Lucia Specia, and Scott Wen-
+tau Yih (eds.), Proceedings of the 2021 Conference on Empirical Methods in Natural Lan-
+guage Processing, pp. 3045–3059, Online and Punta Cana, Dominican Republic, November
+2021. Association for Computational Linguistics. doi: 10.18653/v1/2021.emnlp-main.243. URL
+https://aclanthology.org/2021.emnlp-main.243/.
+Hector J. Levesque, Ernest Davis, and Leora Morgenstern. The winograd schema challenge. In Pro-
+ceedings of the Thirteenth International Conference on Principles of Knowledge Representation
+and Reasoning, KR’12, pp. 552–561. AAAI Press, 2012. ISBN 9781577355601.
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal,
+Heinrich K¨uttler, Mike Lewis, Wen-tau Yih, Tim Rockt¨aschel, Sebastian Riedel, and Douwe
+Kiela. Retrieval-augmented generation for knowledge-intensive nlp tasks. In Proceedings of the
+34th International Conference on Neural Information Processing Systems, NIPS ’20, Red Hook,
+NY, USA, 2020. Curran Associates Inc. ISBN 9781713829546.
+Jeffrey Li, Alex Fang, Georgios Smyrnis, Maor Ivgi, Matt Jordan, Samir Gadre, Hritik Bansal,
+Etash Guha, Sedrick Keh, Kushal Arora, Saurabh Garg, Rui Xin, Niklas Muennighoff, Reinhard
+Heckel, Jean Mercat, Mayee Chen, Suchin Gururangan, Mitchell Wortsman, Alon Albalak,
+Yonatan Bitton, Marianna Nezhurina, Amro Abbas, Cheng-Yu Hsieh, Dhruba Ghosh, Josh
+Gardner, Maciej Kilian, Hanlin Zhang, Rulin Shao, Sarah Pratt, Sunny Sanyal, Gabriel Ilharco,
+Giannis Daras, Kalyani Marathe, Aaron Gokaslan, Jieyu Zhang, Khyathi Chandu, Thao Nguyen,
+Igor Vasiljevic, Sham Kakade, Shuran Song, Sujay Sanghavi, Fartash Faghri, Sewoong Oh, Luke
+Zettlemoyer, Kyle Lo, Alaaeldin El-Nouby, Hadi Pouransari, Alexander Toshev, Stephanie Wang,
+Dirk Groeneveld, Luca Soldaini, Pang Wei Koh, Jenia Jitsev, Thomas Kollar, Alexandros G.
+Dimakis, Yair Carmon, Achal Dave, Ludwig Schmidt, and Vaishaal Shankar.
+Datacomp-lm:
+In search of the next generation of training sets for language models.
+In A. Globerson,
+L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (eds.), Advances in Neural
+Information Processing Systems, volume 37, pp. 14200–14282. Curran Associates, Inc., 2024.
+URL
+https://proceedings.neurips.cc/paper_files/paper/2024/file/
+19e4ea30dded58259665db375885e412-Paper-Datasets_and_Benchmarks_
+Track.pdf.
+Margaret Li, Suchin Gururangan, Tim Dettmers, Mike Lewis, Tim Althoff, Noah A. Smith, and
+Luke Zettlemoyer.
+Branch-train-merge: Embarrassingly parallel training of expert language
+13
+Published as a conference paper at ICLR 2026
+models.
+ArXiv, abs/2208.03306, 2022.
+URL https://api.semanticscholar.org/
+CorpusID:251371375.
+Xiang Lisa Li and Percy Liang.
+Prefix-tuning: Optimizing continuous prompts for generation.
+Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and
+the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Pa-
+pers), pp. 4582–4597, 2021. URL https://api.semanticscholar.org/CorpusID:
+230433941.
+Zehan Li, Xin Zhang, Yanzhao Zhang, Dingkun Long, Pengjun Xie, and Meishan Zhang. Towards
+general text embeddings with multi-stage contrastive learning. arXiv preprint arXiv:2308.03281,
+2023.
+Nelson F Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni, and
+Percy Liang. Lost in the middle: How language models use long contexts. Transactions of the
+Association for Computational Linguistics, 12:157–173, 2024.
+Xinxi Lyu, Michael Duan, Rulin Shao, Pang Wei Koh, and Sewon Min. Frustratingly simple retrieval
+improves challenging, reasoning-intensive benchmarks. arXiv preprint arXiv:2507.01297, 2025.
+Kevin Meng, David Bau, Alex Andonian, and Yonatan Belinkov.
+Locating and editing factual
+associations in gpt. Advances in neural information processing systems, 35:17359–17372, 2022.
+Meta AI.
+Llama 3.2 model card.
+2024.
+URL https://www.llama.com/docs/
+model-cards-and-prompt-formats/llama3_2/.
+Todor Mihaylov, Peter Clark, Tushar Khot, and Ashish Sabharwal. Can a suit of armor conduct
+electricity? a new dataset for open book question answering. In EMNLP, 2018.
+Denis Paperno, Germ´an Kruszewski, Angeliki Lazaridou, Quan Ngoc Pham, Raffaella Bernardi,
+Sandro Pezzelle, Marco Baroni, Gemma Boleda, and Raquel Fern´andez. The lambada dataset:
+Word prediction requiring a broad discourse context. arXiv preprint arXiv:1606.06031, 2016.
+Hadi Pouransari, Chun-Liang Li, Jen-Hao Rick Chang, Pavan Kumar Anasosalu Vasu, Cem Koc,
+Vaishaal Shankar, and Oncel Tuzel. Dataset decomposition: faster llm training with variable
+sequence length curriculum.
+In Proceedings of the 38th International Conference on Neural
+Information Processing Systems, NIPS ’24, Red Hook, NY, USA, 2025. Curran Associates Inc.
+ISBN 9798331314385.
+Pranav Rajpurkar, Jian Zhang, Konstantin Lopyrev, and Percy Liang. SQuAD: 100,000+ questions
+for machine comprehension of text. In Jian Su, Kevin Duh, and Xavier Carreras (eds.), Pro-
+ceedings of the 2016 Conference on Empirical Methods in Natural Language Processing, pp.
+2383–2392, Austin, Texas, November 2016. Association for Computational Linguistics.
+doi:
+10.18653/v1/D16-1264. URL https://aclanthology.org/D16-1264/.
+Ori Ram, Yoav Levine, Itay Dalmedigos, Dor Muhlgay, Amnon Shashua, Kevin Leyton-Brown, and
+Yoav Shoham. In-context retrieval-augmented language models. Transactions of the Association
+for Computational Linguistics, 11:1316–1331, 2023. doi: 10.1162/tacl a 00605. URL https:
+//aclanthology.org/2023.tacl-1.75/.
+Siva Reddy, Danqi Chen, and Christopher D. Manning. CoQA: A conversational question answering
+challenge. Transactions of the Association for Computational Linguistics, 7:249–266, 2019. doi:
+10.1162/tacl a 00266. URL https://aclanthology.org/Q19-1016/.
+Nils Reimers and Iryna Gurevych.
+Sentence-bert: Sentence embeddings using siamese bert-
+networks. In Proceedings of the 2019 Conference on Empirical Methods in Natural Language
+Processing. Association for Computational Linguistics, 11 2019.
+URL https://arxiv.
+org/abs/1908.10084.
+Adam Roberts, Colin Raffel, and Noam Shazeer. How much knowledge can you pack into the
+parameters of a language model?
+In Bonnie Webber, Trevor Cohn, Yulan He, and Yang Liu
+(eds.), Proceedings of the 2020 Conference on Empirical Methods in Natural Language Process-
+ing (EMNLP), pp. 5418–5426, Online, November 2020. Association for Computational Linguis-
+tics. doi: 10.18653/v1/2020.emnlp-main.437. URL https://aclanthology.org/2020.
+emnlp-main.437/.
+14
+Published as a conference paper at ICLR 2026
+Keisuke Sakaguchi, Ronan Le Bras, Chandra Bhagavatula, and Yejin Choi. Winogrande: an adver-
+sarial winograd schema challenge at scale. Commun. ACM, 64(9):99–106, August 2021. ISSN
+0001-0782. doi: 10.1145/3474381. URL https://doi.org/10.1145/3474381.
+Rulin Shao, Jacqueline He, Akari Asai, Weijia Shi, Tim Dettmers, Sewon Min, Luke Zettlemoyer,
+and Pang Wei W Koh. Scaling retrieval-based language models with a trillion-token datastore.
+Advances in Neural Information Processing Systems, 37:91260–91299, 2024.
+Julia Shaw. The memory illusion: Remembering, forgetting, and the science of false memory. Ran-
+dom House, 2016.
+Noam Shazeer. Glu variants improve transformer. arXiv preprint arXiv:2002.05202, 2020.
+Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton,
+and Jeff Dean. Outrageously large neural networks: The sparsely-gated mixture-of-experts layer.
+arXiv preprint arXiv:1701.06538, 2017.
+Weijia Shi, Akshita Bhagia, Kevin Farhat, Niklas Muennighoff, Pete Walsh, Jacob Morrison, Dustin
+Schwenk, Shayne Longpre, Jake Poznanski, Allyson Ettinger, et al. Flexolmo: Open language
+models for flexible data use. arXiv preprint arXiv:2507.07024, 2025.
+Jianlin Su, Murtadha Ahmed, Yu Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu. Roformer: En-
+hanced transformer with rotary position embedding. Neurocomputing, 568:127063, 2024.
+Mariya Toneva, Alessandro Sordoni, R´emi Tachet des Combes, Adam Trischler, Yoshua Bengio,
+and Geoffrey J. Gordon. An empirical study of example forgetting during deep neural network
+learning. ArXiv, abs/1812.05159, 2018. URL https://api.semanticscholar.org/
+CorpusID:55481903.
+V0.9. Llm foundry v0.7.0. https://github.com/mosaicml/llm-foundry.
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez,
+Ł ukasz Kaiser, and Illia Polosukhin.
+Attention is all you need.
+In I. Guyon, U. Von
+Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (eds.), Ad-
+vances in Neural Information Processing Systems, volume 30. Curran Associates, Inc.,
+2017.
+URL https://proceedings.neurips.cc/paper_files/paper/2017/
+file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf.
+Yuhuai Wu, Markus N Rabe, DeLesley Hutchins, and Christian Szegedy. Memorizing transformers.
+arXiv preprint arXiv:2203.08913, 2022.
+An Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chengyuan Li,
+Dayiheng Liu, Fei Huang, Haoran Wei, Huan Lin, Jian Yang, Jianhong Tu, Jianwei Zhang,
+Jianxin Yang, Jiaxi Yang, Jingren Zhou, Junyang Lin, Kai Dang, Keming Lu, Keqin Bao, Kexin
+Yang, Le Yu, Mei Li, Mingfeng Xue, Pei Zhang, Qin Zhu, Rui Men, Runji Lin, Tianhao Li,
+Tingyu Xia, Xingzhang Ren, Xuancheng Ren, Yang Fan, Yang Su, Yichang Zhang, Yu Wan,
+Yuqiong Liu, Zeyu Cui, Zhenru Zhang, and Zihan Qiu. Qwen2.5 technical report. arXiv preprint
+arXiv:2412.15115, 2024.
+An Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu,
+Chang Gao, Chengen Huang, Chenxu Lv, et al.
+Qwen3 technical report.
+arXiv preprint
+arXiv:2505.09388, 2025.
+Yunzhi Yao, Shaohan Huang, Li Dong, Furu Wei, Huajun Chen, and Ningyu Zhang. Kformer:
+Knowledge injection in transformer feed-forward layers. In Wei Lu, Shujian Huang, Yu Hong,
+and Xiabing Zhou (eds.), Natural Language Processing and Chinese Computing, pp. 131–143,
+Cham, 2022. Springer International Publishing. ISBN 978-3-031-17120-8.
+Rowan Zellers, Ari Holtzman, Yonatan Bisk, Ali Farhadi, and Yejin Choi. Hellaswag: Can a ma-
+chine really finish your sentence? arXiv preprint arXiv:1905.07830, 2019.
+Linxi Zhao, Sofian Zalouk, Christian K Belardi, Justin Lovelace, Jin Peng Zhou, Kilian Q Wein-
+berger, Yoav Artzi, and Jennifer J Sun. Pre-training large memory language models with internal
+and external knowledge. arXiv preprint arXiv:2505.15962, 2025.
+15
+Published as a conference paper at ICLR 2026
+A
+TRAINING DETAILS
+In this section, we provide the training details of all experiments. All experiments in the paper are
+conducted using the OpenLM (Gururangan et al., 2023b) repository1. The training data is DCLM-
+Baseline (Li et al., 2024). Rotary Positional Embedding (RoPE) (Su et al., 2024) is used to encode
+positions in queries and keys before the attention module, with a frequency of 100,000. For all
+training jobs, anchor and memory parameters are stored in BFloat16 precision and trained with
+PyTorch Fully Sharded Data Parallelism (FSDP) using AdamW optimizer (β1 = 0.9, β2 = 0.95)
+and gradient clipping to 1.0. We use NVIDIA H100 GPUs for all experiments in this paper.
+A.1
+BASELINE MODEL TRAINING
+The baseline models, corresponding to rows A1, B1, and C2 in Table 1, are transformers with the
+block shown in Fig. 13 and configurations detailed in Table 6, Table 7, and Table 8, respectively.
+Each model is trained from scratch with 240 ≃1.1T tokens, using a context length of 8,192 and the
+dataset decomposition approach (Pouransari et al., 2025) with a global batch size of 1M tokens. The
+learning rate follows a cosine schedule with 10k warmup steps, a maximum value of 5 × 10−3, and
+a cooldown value of 5 × 10−5. Weight decay is set to 0.05.
+Model
+OpenLM-160M
+Num layers
+35
+Hidden dim
+512
+Num heads
+12
+Per head dim
+32
+FFN inner dim
+2,048
+Head-Embedding
+tied
+Num params
+163,510,016
+Table 6: OpenLM-160M
+Model
+OpenLM-410M
+Num layers
+24
+Hidden dim
+1,024
+Num heads
+16
+Per head dim
+64
+FFN inner dim
+2,816
+Head-Embedding
+separate
+Num params
+411,665,408
+Table 7: OpenLM-410M
+Model
+OpenLM-1B
+Numb layers
+24
+Hidden dimension
+2,048
+Num heads
+16
+Per head dim
+128
+FFN inner dim
+5,632
+Head-Embedding
+separate
+Num params
+1,439,893,504
+Table 8: OpenLM-1B
+A.2
+MEMORY MODEL TRAINING
+For all memory learning jobs, we first perform clustering as described in Appendix C. After iden-
+tifying the corresponding level 4 cluster ID of each document (a number between 1 and 164), we
+pack documents from the same cluster into sequences of length 2,048, globally shuffle them, and
+add the cluster ID as a prefix to each sequence. During training, the cluster ID is simply obtained
+by separating the first token from the rest of the tokens, which represent the actual data. Note that
+shallower-level cluster IDs can be inferred from the level-4 cluster ID due to the nested structure of
+our clustering. Each sequence of length 2,048 can contain subsequences from different documents
+(within the same cluster), separated by a special EOT token. The attention mask is restricted to each
+document to avoid cross-document attention. The global batch size for all jobs is 2M tokens (1,024
+sequences of length 2,048 each), except for the 1.4B model (row C2 in Table 1), where we use a
+global batch size of 4M to improve GPU utilization.
+When the anchor model is frozen, we train memories asynchronously (one job for the memories of
+each level-1 subtree, resulting in a total of 16 jobs) and merge the checkpoints afterward.
+In addition, we use a cosine learning rate schedule with a maximum value of 10−4 and a cool-down
+value of 10−5. When training for 240 tokens, we use 10k warmup steps, and for all other trainings
+with different numbers of tokens, we keep the same warmup ratio. We found that warmup has
+minimal effect on the performance of memory learning. We use a weight decay value of 10−3, which
+we found to improve the performance of memory learning, consistent with its goal of memorization.
+A.3
+ADDITIONAL DETAILS OF MEMORY TYPE AND SIZE ABLATIONS
+The total number of seen tokens for the memory type and size experiments in Fig. 3 is 238. For all
+types of memories considered, the memories correspond to level-2 clusters.
+1https://github.com/mlfoundations/open_lm
+16
+Published as a conference paper at ICLR 2026
+For the experiments in Fig. 3d, the total seen tokens are 236, 238, 240, and 241 for memories at levels
+1, 2, 3, and 4, respectively. Since deeper memories are updated less frequently, we increased the
+total seen token budget for those cases.
+A.4
+ADDITIONAL DETAILS OF ABLATION ON MEMORY CONFIGURATION
+For the experiments in Fig. 4 (corresponding to Table 9), we use 240 and 241 total seen tokens,
+corresponding to memory bank sizes of 4.6B and 18.7B, respectively.
+Memory config
+Bank
+size
+Fetched
+size (M)
+Common-Knowledge (%)
+Specific-Knowledge (%)
+level 1
+level 2
+level 3
+level 4
+0
+0
+0
+0
+0
+0
+45.9
+34.1
+0
+16
+4
+1
+4.6B
+1.1
+46.5
+37.8
+98
+42
+18
+0
+8.5
+46.5
+38.6
+256
+64
+16
+0
+18.1
+47.4
+39.2
+768
+96
+12
+0
+47.1
+47.6
+40.2
+1792
+112
+7
+0
+102.7
+48.3
+41.6
+5376
+0
+0
+0
+289
+49.7
+43.2
+256
+64
+16
+4
+18.7B
+18.1
+47.2
+40.1
+328
+156
+74
+0
+30
+46.3
+40.9
+1216
+164
+22
+3
+75.5
+47.8
+41.6
+4096
+320
+17
+2
+238.4
+49.2
+44.6
+Table 9: Ablation on different hierarchical memory configurations corresponding to results shown
+in Fig. 4a. For all experiments, the anchor model is the 160M model (row A1 in Table 1), frozen
+during memory learning. Memories are trained for 1.1T and 2.2T tokens when the memory bank
+size is 4.6B and 18.7B, respectively.
+A.5
+ADDITIONAL DETAILS OF CO-TRAINING MEMORIES AND ANCHOR MODEL
+For the experiments in Table 1, we denote the total number of seen tokens, which is either 240 or
+241. For the A4 model in Table 1, where both memory and anchor model parameters are trained
+together from scratch, we use a cosine learning rate schedule with a maximum value of 10−3 and a
+cool-down value of 10−5, with 10k warmup steps and weight decay set to 0.1.
+A.6
+ADDITIONAL DETAILS OF MEMORY LEARNING ON OPEN-WEIGHT MODELS
+For all experiments in Table 4, we use a total of 240 tokens. All models are initialized from their
+public pretrained checkpoints, and these anchors remain frozen. We use a memory config of (512,
+128, 32, 0) for Gemma and Qwen (which results in higher memory parameters for Qwen because
+it has a higher internal dimension and more transformer blocks) and (768, 256, 32, 0) for Llama.
+These numbers result in a roughly 10% memory to anchor model parameter ratio. We follow the
+optimizer setup of Appendix A.2, except that we do not restrict cross-attention because the baseline
+models were not all trained this way and reduce warmup steps to 5k.
+A.7
+ADDITIONAL DETAILS OF MEMORY-TO-MODEL SIZE EXPERIMENT
+Here we provide implementation details for the experiments in Fig. 4b.
+We summarize the architecture of six anchor models and their corresponding memories for this
+experiment in Table 10. The anchor models are first trained for 238 tokens, then frozen, and their
+memories are trained for another 239 tokens. For the anchor models, we use a cosine learning rate
+schedule with a maximum learning rate of 10−3 and a cool-down value of 10−5. Weight decay is
+set to 0.1. We then freeze the anchor model to train the memories. For this particular experiment,
+memories are trained with a constant learning rate of 10−4 to demonstrate convergence of memory
+parameters, even without learning rate annealing.
+17
+Published as a conference paper at ICLR 2026
+Anchor model
+Memory
+Runtime params
+Name
+Num layers
+Num params
+Config
+Fetch size
+Bank size
+260M
+12
+257,475,584
+(3840,336,6,0)
+154,165,248
+6,341,787,648
+411,640,832
+320M
+17
+321,721,344
+(1445,256,8,0)
+89,250,816
+6,341,246,976
+410,972,160
+350M
+19
+347,419,648
+(870,226,9,0)
+64,496,640
+6,341,099,520
+411,916,288
+370M
+21
+373,117,952
+(384,200,10,0)
+38,320,128
+6,341,787,648
+411,438,080
+385M
+22
+385,967,104
+(264,94,16,0)
+25,276,416
+6,341,001,216
+411,243,520
+410M
+24
+411,665,408
+(0,0,0,0)
+0
+0
+411,665,408
+Table 10: Anchor models and their corresponding memory configurations for the memory-to-model
+size experiment in Fig. 4b. The anchor model architecture and memory configuration are designed
+to keep the total runtime number of parameters and the memory bank size (almost) fixed. The anchor
+model architecture uses a hidden dimension of 1,024 and 16 heads for all rows.
+B
+EVALUATION
+We use LLM-Foundry (V0.9) as the evaluation framework. To obtain a stable signal, we only include
+benchmarks for which the baseline 410M model (B1 in Table 1) performs better than random and
+the ratio of standard deviation to mean performance is less than 0.5. Below is a detailed description
+of the 13 tasks we use to evaluate pretrained language models in this work:
+• Lambada-OpenAI (Paperno et al., 2016) with 5,153 samples, evaluated 0-shot, is of type
+language modeling, with a random baseline performance equal to 0%.
+• BoolQ (Clark et al., 2019) with 3,270 samples, evaluated 0-shot, is of type multiple
+choice, with a random baseline performance equal to 50%.
+• SQuAD (Rajpurkar et al., 2016) with 10,570 samples, evaluated 3-shots, is of type
+language modeling, with a random baseline performance equal to 0%.
+• Winograd (Levesque et al., 2012) with 273 samples, evaluated 3-shots, is of type schema,
+with a random baseline performance equal to 50%.
+• WinoGrande (Sakaguchi et al., 2021) with 1,267 samples, evaluated 5-shots, is of type
+schema, with a random baseline performance equal to 50%.
+• CoQA (Reddy et al., 2019) with 7,983 samples, evaluated 0-shot, is of type language
+modeling, with a random baseline performance equal to 0%.
+• Hellaswag (Zellers et al., 2019) with 10,042 samples, evaluated 0-shot, is of type
+multiple choice, with a random baseline performance equal to 25%.
+• ArcEasy (Clark et al., 2018) with 2,376 samples, evaluated 3-shots, is of type multiple
+choice, with a random baseline performance equal to 25%.
+• ArcChallenge (Clark et al., 2018) with 1,172 samples, evaluated 3-shots, is of type
+multiple choice, with a random baseline performance equal to 25%.
+• TriviaQA (Joshi et al., 2017) with 3,000 samples, evaluated 3-shots, is of type
+generation task with answers, with a random baseline performance equal to
+0%.
+• PIQA (Bisk et al., 2019) with 1,838 samples, evaluated 0-shot, is of type multiple
+choice, with a random baseline performance equal to 50%.
+• OpenBookQA (Mihaylov et al., 2018) with 500 samples, evaluated 10-shots, is of type
+multiple choice, with a random baseline performance equal to 25%.
+• NaturalQuestions (Lee et al., 2019; Kwiatkowski et al., 2019) with 2,655 samples used by
+Liu et al. (2024), evaluated 0-shot, is of type generation task with answers,
+with a random baseline performance equal to 0%.
+In Appendix G, we present our analysis dividing the above tasks into two groups: common-
+knowledge (CK) and specific-knowledge (SK).
+18
+Published as a conference paper at ICLR 2026
+When evaluating models with fetched memory, we retrieve memory based on the question for multi-
+ple choice tasks, the context for language modeling tasks, and the portion of the text that is common
+across all choices for the schema tasks. To compute perplexity (for the Wiki-En dataset) we use the
+full document to retrieve memory.
+Elements atomic number: We include a task on predicting the atomic number of different elements.
+The model completes a prompt in the form of “The atomic number of {...} is,” where {...} is replaced
+with the name of an element (from a total of 118). The model’s generation is then processed to
+extract integer numerical values, and a response is accepted if it matches the actual atomic number.
+Random baseline performance for this task is 0%. We use the prompt, including the element name,
+for memory retrieval.
+The elements atomic number evaluation is particularly interesting because each query has a specific
+keyword: the element name. This allows us to count the frequency of each element’s name in the
+dataset (as shown in Fig. 1) to analyze model performance as a function of knowledge scarcity in
+the pretraining dataset. We note, however, that this analysis has some minor caveats. For example,
+the word “lead” is both the name of an element and an English verb. In addition, some elements
+have multiple names; for instance, “Natrium” is an accepted alias for “Sodium”. In our frequency
+calculations, we count all acceptable aliases of each element name.
+B.1
+PER DATASET EVALUATION RESULTS
+In this section, we provide per-dataset results for all models discussed in Table 1 as shown in Ta-
+ble 11.
+Model
+ArcC
+ArcE
+BOOLQ
+COQA
+HLSW
+LOAI
+NQ
+OBQA
+PIQA
+SQUAD
+TRIVQA
+WINGRD
+WINGRDE
+A1
+26.5
+53.3
+59.7
+21.3
+44.3
+48.1
+1.9
+34.0
+69.3
+21.2
+9.3
+71.4
+53.4
+A2-Generic
+28.2
+56.0
+60.0
+23.3
+46.6
+51.4
+2.2
+35.8
+69.0
+25.2
+12.1
+73.3
+54.3
+A2-Fetched
+34.2
+63.9
+58.3
+23.5
+53.1
+54.1
+4.0
+36.4
+73.2
+25.8
+17.3
+75.1
+55.5
+B1
+33.9
+62.4
+56.2
+31.3
+55.8
+57.2
+4.4
+38.8
+73.4
+32.0
+17.2
+77.7
+59.5
+B2-generic
+34.0
+63.6
+64.2
+33.6
+57.6
+60.8
+5.2
+39.2
+73.1
+32.8
+19.5
+79.9
+60.6
+B2-Fetched
+41.1
+69.1
+64.5
+32.6
+63.4
+64.4
+7.3
+41.4
+76.3
+34.1
+28.4
+81.0
+61.5
+C1
+43.2
+70.6
+58.7
+39.9
+68.9
+67.6
+9.0
+44.0
+77.1
+47.6
+35.1
+85.7
+67.6
+C2-Generic
+44.3
+72.2
+68.7
+42.7
+70.6
+69.4
+9.8
+46.2
+77.2
+49.9
+38.9
+87.2
+68.7
+C2-Fetched
+48.4
+75.3
+70.2
+42.0
+73.6
+70.5
+12.3
+49.0
+80.4
+49.0
+45.2
+87.2
+68.1
+Table 11: Per dataset results of all models discussed in Table 1.
+C
+DATA CLUSTERING DETAILS
+We cluster the training set with hierarchical clustering (Grangier et al., 2025). We build a clustering
+tree: each node in the tree is associated with a cluster centroid. The examples traverse the tree from
+top to bottom, selecting the node corresponding to the closest centroids among the current node’s
+children.
+Before training the clustering tree, we segment our dataset into non-overlapping 2,048 token win-
+dows and compute sentence-BERT embedding for every window. We rely on the sentence-BERT
+MiniLM-L6-v2 model (Reimers & Gurevych, 2019). This process associates each segment of
+text with a 384 dimensional vector.
+The training of the tree proceed from root to leaves. Iteratively, a new level is built by applying
+k-means to a subset of the examples belonging to each node. We built a tree of depth up to 4, always
+splitting nodes in 16 clusters. For k-means, we normalize the Euclidean norm of the vectors prior to
+clustering. We train the model via Expectation Maximization using k-means++ initialization (Arthur
+& Vassilvitskii, 2006). At each step, we sample 6,400 new examples. With 20 steps, we visit 128k
+examples. To ensure a cluster distribution close to uniform, we monitor the cluster sizes at each
+assignment steps. If a cluster is larger than our balancing limit (0.094 ≃1.5 × 1/16), we split
+evenly at random its assignments with the smallest cluster, as suggested by Jegou et al. (2010).
+19
+Published as a conference paper at ICLR 2026
+(a)
+(b)
+(c)
+Figure 7: Common-Knowledge (Avg-CK), Specific-Knowledge (Avg-SK), and perplexity on Wiki-
+En as a function of tokens-per-parameter (TPP). The anchor model is a pretrained 160M model (row
+A1 in Table 1) and is kept frozen during memory learning.
+D
+TOKENS PER PARAMETER IN MEMORY LEARNING
+While scaling laws exist for regular language model pretraining that identify the training bud-
+get–optimal choice for token-per-parameter (TPP) (Hoffmann et al., 2022), these laws may not hold
+for memory learning due to its different learning dynamics. Here, we experiment with the effect of
+TPP when learning memories.
+We consider the (0,0,16,0) memory configuration on top of a pretrained 160M anchor model
+(row A1 in Table 1). This corresponds to 4,096 memories, each with 860,160 parameters, for a total
+of 3.5B parameters. We freeze the anchor model and train the memories with 232, 233, . . . , 240 total
+tokens, corresponding to TPP values ranging from ≃1 to 312. Results are shown in Fig. 7.
+In regular language modeling, knowledge (as in conditional likelihoods) is picked up into parameters
+when it, and similar content, is repeated often (with many TPP) and receives constructive gradient
+updates, and forgotten if it is rare and gets destructive gradient updates by dissimilar content (Ghosal
+et al., 2025). This means that long-tail information is forgotten after it is seen in a batch because
+the following batches send destructive gradient updates. What lasts in joint parameters is common
+knowledge, which occurs more often and with more aligned gradients. We demonstrate this effect
+in Fig. 1.
+In the proposed memory learning method, however, memory parameters are shielded in that they
+are activated and updated only on sequences of a similar topic. This both reduces the times where
+knowledge can be overwritten and the dissimilarity of possible other gradients. On average, memory
+parameters corresponding to level l are updated 16l times less often than anchor parameters. For the
+setup considered above with memory configuration (0,0,16,0), where all memories are at level
+3, memory parameters receive one update for every 4,096 sequences in the training set.
+Specific knowledge stored in deep memories is shielded from catastrophic forgetting (Toneva et al.,
+2018), because, unlike regular parameters, it is not overwritten frequently by destructive gradients
+from unrelated content. Instead, deep memory parameters are only activated when there are con-
+structive gradients of similar content in their clusters, so that they memorize this specific knowledge.
+This behavior is shown in Figs. 7b and 7c, where specific-knowledge benchmark accuracy and
+wikipedia perplexity steadily improve with increasing TPP. The last point corresponds to a total of
+1.1 trillion seen tokens (TPP = 312). Due to computational constraints, we did not scale TPP further.
+E
+FETCHED MEMORY VS GENERIC MEMORY (ADDITIONAL RESULTS)
+In Fig. 6a, we showed the performance of the model using fetched and generic memories throughout
+training, both when anchor parameters are frozen and when they are learnable. A key observation is
+that when we allow the anchor parameters to be co-trained with the memory bank, we obtain greater
+improvement compared to the case where the anchor model is frozen (e.g., Avg-SK improves from
+39.2% to 40.3% as shown in Table 1). This improvement can be attributed to two factors: 1) when
+20
+Published as a conference paper at ICLR 2026
+co-training, the anchor model learns to adapt to the memories more effectively compared to when
+it is frozen, and 2) the anchor model is exposed to additional tokens, so its performance improves
+simply due to more training. The latter effect should be minor if the anchor model is already over-
+trained (i.e., trained with a high TPP) during pretraining and has reached performance saturation,
+meaning it no longer benefits from additional training.
+We also track the gap between the performance of the anchor model using generic memories (a
+fixed set of memory parameters independent of the input context) and fetched memories through-
+out co-training, as shown in Fig. 8b and Fig. 8d for the Avg-SK and Wiki-En perplexity metrics,
+respectively. We observe that the performance gap between fetched and generic memories grows
+over time (despite using a cosine learning rate schedule), indicating that longer co-training benefits
+fetched memories more than generic ones. This is expected, as the memory bank has significantly
+more parameters (4.6B in this example) compared to the anchor model (160M) and a single generic
+memory (18M), and thus benefits more from extended training.
+(a)
+(b)
+(c)
+(d)
+Figure 8: Additional results for the experiment setup of Fig. 6a. Performance improvements from
+co-training the anchor model and memories, corresponding to row A2 in Table 1. We also show
+performance when the anchor model is frozen, corresponding to row A3 in Table 1. (a) Avg-SK
+using fetched and generic memories, (b) Avg-SK gap between fetched and generic memories, which
+grows as training progresses, (c) Wiki-En perplexity using fetched and generic memories, (d) Wiki-
+En perplexity gap between fetched and generic memories, which widens as training progresses.
+F
+MEMORY LOCATION
+So far, we have considered memory parameters to be uniformly distributed across the layers of
+the model. Meng et al. (2022) showed that model knowledge is mainly captured in the middle
+layers. We use our memory learning setup to further explore this hypothesis by considering different
+distributions of memory parameters across layers, as shown in Fig. 9.
+Starting from a baseline memory with configuration (0,64,0,0), trained on top of a pretrained
+and frozen 160M model (row A1 in Table 1), corresponding to the level-2 models in Fig. 3d, we
+study the effect of distributing memory parameters non-uniformly across the model. We consider
+three setups—early, mid, and late—where the same number of memory parameters as the uniform
+baseline are applied only to the first, middle, or last 10 layers of the anchor model (see Fig. 9). As
+21
+Published as a conference paper at ICLR 2026
+Anchor model
+memories
+Uniform
+Early
+Middle
+Late
+Figure 9: Different distribution of memory
+along the layers of the anchor model.
+Memory
+location
+Avg-CK
+(%) ↑
+Avg-SK
+(%) ↑
+Elements atomic
+number (%) ↑
+Wiki-En
+Pplx ↓
+No Memory
+45.9
+34.1
+1.7
+17.2
+Uniform
+46.7
+36.8
+14.4
+16.0
+Early
+45.8
+34.9
+2.5
+16.6
+Middle
+46.1
+35.4
+1.7
+16.5
+Late
+46.9
+36.8
+20.3
+16.1
+Table 12: Comparing effectiveness of memories with differ-
+ent distribution over the depth of anchor model, which is kept
+frozen.
+discussed in Appendix A.3, for these experiments the anchor model is frozen, and memories are
+trained for a total of 238 tokens.
+Results for each memory placement are shown in Table 12. Consistent with the observations of
+Lample et al. (2019), using memories in the early layers of the anchor model is less effective than
+using them uniformly (the default setup) or in the deeper layers.
+G
+WHAT TASKS BENEFIT MORE FROM MEMORIES
+In Fig. 1, using the atomic number prediction task, we showed that memories can significantly im-
+prove performance on tasks requiring long-tail knowledge. To extend this concept to commonly
+used benchmarks for evaluating pretrained models, we introduce an approximate, quantitative mea-
+sure of the degree of knowledge specificity for each of the 13 evaluation benchmarks described in
+Appendix B. For each dataset, we randomly sample 100 entries and prompt GPT-4 (Achiam et al.,
+2023) to estimate the education level (as a proxy for knowledge specificity) at which a typical person
+would have acquired the knowledge needed to answer each question. The average of these ratings is
+used as the knowledge specificity score of the task.
+Specifically, we ask the model to rate each question based on the amount of knowledge required,
+using the following prompt:
+Given the following prompt and answer, what facts should a human know in order to answer
+the question correctly? What phase of life will a typical person know all required facts?
+Your response should be in the format of an integer between 0 and 5 based on the following
+scale:
+0: Only language understanding, all required information is in the context
+1: Commonsense facts learned through sensory experiences in childhood
+2: Facts learned in elementary school
+3: Facts learned in middle school
+4: Facts learned in high school
+5: More specific facts learned later in life
+Respond with only a single integer and nothing else.
+In Fig. 10, we plot the accuracy difference between fetched memories and generic memories against
+the knowledge specificity score for each benchmark, using the 1.4B model trained with memories
+(row C2 in Table 1). The plot shows a clear positive correlation between knowledge specificity and
+performance improvement from fetched memories.
+We further group the datasets into six common-knowledge (purple) and seven specific-knowledge
+(green) tasks using a knowledge specificity score threshold of 2.0. On average, fetched memo-
+ries improve specific-knowledge (Avg-SK) task performance by 3.6 points, while performance on
+common-knowledge (Avg-CK) tasks remains comparable (64.4 vs. 64.5). Notably, both CK and SK
+performance show even greater improvement compared to the baseline model (row C1 in Table 1):
+Avg-CK improves from 61.2% to 64.5%, and Avg-SK improves from 49.7% to 54.9%.
+Additionally, we show the same analysis for the 160M (row A2 in Table 1) and 410M (row B2 in
+Table 1) models trained with memories in Fig. 11 and Fig. 12, respectively.
+22
+Published as a conference paper at ICLR 2026
+Figure 10: Fetched memories improve performance on knowledge-intensive benchmarks. Ac-
+curacy gain (fetched memory vs. generic memory) for the 1.4B model (row C2 in Table 1) as a
+function of the knowledge specificity score of each benchmark. Knowledge specificity is determined
+by GPT-4 ratings of 100 sampled entries per dataset, and error bars reflect the standard error of the
+mean. The positive correlation highlights the value of fetched memories for knowledge-intensive
+tasks. Note that this plot shows the improvement of fetched memories compared to generic mem-
+ories; the improvement is even greater when comparing fetched memories with the baseline model
+without memory (row C1 in Table 1).
+H
+RETRIEVAL AUGMENTED GENERATION DETAIL
+In this section, we provide further details for the experiments in Section 4.
+We consider two
+datasets to retrieve documents from: DCLM-Baseline and English Wikipedia 2022, with 6.5 mil-
+lion and 3.2 billion documents, respectively. The average document length in DCLM, using our
+EleutherAI/gpt-neox (Black et al., 2022) tokenizer, is 1,309 tokens (computed from a ran-
+dom 10% subset of the dataset), while for Wikipedia it is 723 tokens. We set the max sequence
+length at evaluation to 2,560.
+As a reference point, we report FLOPs associated with each approach. For RAG models, we use the
+average sequence length and compute the additional FLOPs on top of a 1024-token context. When
+using memory, the context length does not increase, but additional memory parameters are fetched
+and added to the anchor model, increasing runtime FLOPs by ≃10%.
+For these experiments, we compare augmenting the anchor model with: 1) fetched memory from the
+learned bank of memories, versus 2) raw documents retrieved from the same dataset the memories
+were trained on. For high-quality RAG performance, many factors matter, including the instruction-
+following and long-context capability of the LLM, the retriever’s quality, the quality of the datastore,
+and additional techniques such as self-reflection (Asai et al., 2024).
+In this study, we mainly aim to compare learned memories (ours) against contextual memories with-
+out additional confounders. We therefore call our retrieval-augmented generations vanilla RAG. We
+use the same retrieval mechanism for both learned memories and RAG: given a query, we identify
+the context as described in Appendix B. Using the Sentence-BERT (Reimers & Gurevych, 2019)
+23
+Published as a conference paper at ICLR 2026
+Figure 11: Fetched memories improve performance on knowledge-intensive benchmarks. Ac-
+curacy gain (fetched memory vs. generic memory) for the 410M model (row B2 in Table 1) as a
+function of the knowledge specificity score of each benchmark. Knowledge specificity is determined
+by GPT-4 ratings of 100 sampled entries per dataset, and error bars reflect the standard error of the
+mean. The positive correlation highlights the value of fetched memories for knowledge-intensive
+tasks. Note that this plot shows the improvement of fetched memories compared to generic mem-
+ories; the improvement is even greater when comparing fetched memories with the baseline model
+without memory (row B1 in Table 1).
+all-MiniLM-L6-v2 embedding model, we first determine the closest level-3 cluster in DCLM
+(comparing against 4096 centroids). Note that the models with memory in Table 5 are also trained
+with hierarchical memory configurations up to level 3. We then retrieve the nearest-neighbor (NN)
+document from within that level 3 cluster (on average ≃750k documents, given 3B/4096). This
+document is then added to the context. To avoid confounders from few-shot complexity in RAG, all
+tasks are run in a 0-shot setup. We experiment with the 160M, 410M, and 1.4B models, correspond-
+ing to rows A1, B1, and C1 in Table 1.
+As shown in Table 5, a vanilla NN retrieval from DCLM does not improve baseline model perfor-
+mance for either common-knowledge or specific-knowledge benchmarks. We argue this is mainly
+due to the low quality of DCLM (a pretraining dataset) when used as a datastore for RAG. Recently,
+Lyu et al. (2025) showed that with careful filtering, RAG quality can be improved when using web-
+scale datastores.
+To demonstrate the effect of datastore quality here, we also use English Wikipedia to retrieve higher-
+quality documents for the given context with the same Sentence-BERT model. Results in Table 5
+show that RAG-Wiki improves baseline performance on specific-knowledge benchmarks (e.g., from
+46.9 to 49.2 for the 1.4B model). However, for common-knowledge benchmarks, RAG-Wiki does
+not improve over baseline. By contrast, using learned memories (with ≃10% additional parameters
+relative to baseline) improves performance on both common-knowledge and specific-knowledge
+benchmarks with lower runtime FLOPs overhead.
+Finally, we note that high-quality RAG is complementary to the proposed learned memories and can
+further enhance performance.
+24
+Published as a conference paper at ICLR 2026
+Figure 12: Fetched memories improve performance on knowledge-intensive benchmarks. Ac-
+curacy gain (fetched memory vs. generic memory) for the 160M model (row A2 in Table 1) as a
+function of the knowledge specificity score of each benchmark. Knowledge specificity is determined
+by GPT-4 ratings of 100 sampled entries per dataset, and error bars reflect the standard error of the
+mean. The positive correlation highlights the value of fetched memories for knowledge-intensive
+tasks. Note that this plot shows the improvement of fetched memories compared to generic mem-
+ories; the improvement is even greater when comparing fetched memories with the baseline model
+without memory (row A1 in Table 1).
+I
+MEMORY AUGMENTED TRANSFORMER ARCHITECTURE
+In this section, we provide additional detail on different memory augmented transformer architec-
+tures that we considered.
+LoRa-Memories: The transformer block with SwiGLU FFN has seven linear layers, as shown in
+Fig. 13. We can augment any subset of these with low-rank memories. To avoid exhaustive search,
+we group the linear layers into three categories based on their role in the transformer block: 1) query
+and key projection layers, 2) value and output projection layers, and 3) FFN linear layers.
+Accordingly, we define three types of LoRa memories: LoRa-QK (shown in Fig. 14), LoRa-OV
+(shown in Fig. 15), and LoRa-FFN (shown in Fig. 16). Each LoRa consists of two low-rank matrices,
+A and B. The target linear layer W is patched additively as W + BA. The size of memories is
+determined by the rank r of matrices A and B. Note that for a model with hidden dimension d,
+inner FFN dimension df, per attention head dimension dh, h heads, and l layers the size of fetched
+memory with LoRa type is as follows:
+• LoRa-QK memory size: 2rl(d + hdh)
+• LoRa-OV memory size: 2rl(d + hdh)
+• LoRa-FFN memory size: 3rl(d + df)
+For graceful initialization, so that memories initially have no effect, we initialize B with zeros, as
+suggested in the original work (Hu et al., 2022), and A with a uniform Kaiming distribution in all
+25
+Published as a conference paper at ICLR 2026
+Q 
+Projection
+K 
+Projection
+V 
+Projection
+Layer 
+Norm
++
+Layer 
+Norm
+O 
+Projection
+FFN
+W1
+FFN
+W2
+SiLU
+MHA
+⊙
+FFN
+W3
++
+Figure 13: Base architecture of a transformer block with SwiGLU FFN layer.
+Q 
+Projection
+K 
+Projection
+V 
+Projection
+Layer 
+Norm
++
+Layer 
+Norm
+O 
+Projection
+FFN
+W1
+FFN
+W2
+SiLU
+MHA
+⊙
+FFN
+W3
++
+AQ
+BQ
++
+AK
+BV
++
+r
+Figure 14: A transformer block with LoRa memories on queries and keys projection layers.
+cases. Additionally, we found that a scaling factor of α = 2 works best for the LoRa memories
+considered here.
+Aligned with previous observations that knowledge in transformers is primarily stored in FFN lay-
+ers (Geva et al., 2020; Dai et al., 2022; Yao et al., 2022), we also find that LoRa-FFN mostly outper-
+forms alternative LoRa memories for the same number of learnable parameters, as shown in Fig. 3.
+KV-Memories: With these memories, we learn additional key and value vectors to augment the
+input-dependent keys and values. The input-dependent query vectors cross-attend to the learned key
+and value vectors, and their results are added to the output of multi-head attention. Note that we do
+not apply causal masking when attending to the learned keys and values. Additionally, we found
+that KV memories are slightly more effective when used without positional encoding. To ensure no
+memory effect at initialization, we initialize the learned value vectors with zeros and the learned key
+vectors with a truncated normal distribution, consistent with other model parameters.
+The size of KV memories is determined by the number of key-value vectors (r), as shown in Fig. 17,
+and can be calculated as follows:
+• KV memory size: 2rlhdh
+FFN-Memories: for FFN memories, we directly expand the inner dimension of the three linear
+layers in the SwiGLU FFN as shown in Fig. 18. Similar to other memory types, we initialize
+memories such that at the beginning of training they have no effect. Therefore, we initialize W1 and
+W2 FFN memories with truncated normal, and W3 FFN memory with zeros. The size of the FFN
+memory is determined by their inner dimension and can be calculated as follows:
+• FFN memory size: 3rld
+I.1
+MEMORY SIZE CALCULATION
+We detail the memory size calculation for one memory configuration, (256, 64, 16, 0) with the 160M
+anchor model, for additional clarification. As noted in Section 2.1 (last paragraph), a hierarchical
+configuration (s1, s2, s3, s4) is given by (s1, s2, s3, s4) = c0 · (r1, r2, r3, r4), where c0 depends on
+the anchor and memory type, and ri is the level-i multiplier we choose. For FFN-Memory, c0 = 3ld
+(see Fig. 18). For the 160M anchor, for example, c0 = 53, 760 (see Table 6).
+26
+Published as a conference paper at ICLR 2026
+Q 
+Projection
+K 
+Projection
+V 
+Projection
+Layer 
+Norm
++
+Layer 
+Norm
+O 
+Projection
+FFN
+W1
+FFN
+W2
+SiLU
+MHA
+⊙
+FFN
+W3
++
+AV
+BV
++
+AO
+BO
++
+r
+Figure 15: A transformer block with LoRa memories on values and output projection layers.
+Q 
+Projection
+K 
+Projection
+V 
+Projection
+Layer 
+Norm
++
+Layer 
+Norm
+O 
+Projection
+FFN
+W1
+FFN
+W2
+SiLU
+MHA
+⊙
+FFN
+W3
++
+AW1
+BW1
++
+AW2
+BW2
++
+AW1
+BW1
++
+r
+Figure 16: A transformer block with LoRa memories on SwiGLU-FFN linear layers.
+With (r1, r2, r3, r4) = (256, 64, 16, 0):
+s1 = 53, 760 × 256 = 13, 762, 560
+s2 = 53, 760 × 64 = 3, 440, 640
+s3 = 53, 760 × 16 = 860, 160
+s4 = 0.
+Fetched memory (per query): s1 + s2 + s3 + s4 = 18, 063, 360 parameters (∼18M). Memory bank
+(all blocks): 16s1 + 162s2 + 163s3 + 164s4 = 4, 624, 220, 160 parameters (∼4.6B).
+J
+RETRIEVER FAILURE ANALYSIS
+In this section, we provide a few examples of using different fetched memories during generation
+(max length of 30 tokens) for the 1.4B model with memory (the C2 row in Table 1) under the
+memory configuration (768,256,16,0). In both examples, we see that as we corrupt the correct
+memory ID (starting from the finest to the coarsest level), the model’s response becomes gradually
+less accurate.
+For the atomic number example, the correct fetched memory ID (8,130,2080,0) not only leads
+to the correct answer but also adds relevant details, such as the name of the scientist who discovered
+the element. When we corrupt the memory ID (by replacing it with index 0), the model still gives
+the correct answer as long as the level-1 memory remains correct, though the additional generated
+details become wrong. When the level-1 memory is also wrong, the model outputs an incorrect
+atomic number (92). A similar pattern appears in the example involving scientific names of animals.
+prompt = “The atomic number of Fermium is” # correct memory (8,130,2080,0)
+model-output-with-memory-id(8,130,2080,0):
+“ 100.
+Fermium is a synthetic element. It was discovered in 1952 by Albert Ghiorso and his team
+at the University of California”...
+27
+Published as a conference paper at ICLR 2026
+Q 
+Projection
+K 
+Projection
+V 
+Projection
+Layer 
+Norm
++
+Layer 
+Norm
+O 
+Projection
+FFN
+W1
+FFN
+W2
+SiLU
+MHA
+⊙
+FFN
+W3
++
+Cross attention
++
+K memory
+V memory
+r
+Figure 17: A transformer block with learned KV memories.
+Q 
+Projection
+K 
+Projection
+V 
+Projection
+Layer 
+Norm
++
+Layer 
+Norm
+O 
+Projection
+FFN
+W1
+FFN
+W2
+SiLU
+MHA
+⊙
+FFN
+W3
++
+FFN
+W1 
+Memory
+FFN
+W2 
+Memory
+FFN
+W3 
+Memory
+r
+Figure 18: A transformer block with FFN memories.
+model-output-with-memory-id(8,130,0,0):
+“ 100.
+The atomic weight of Fermium is 262.
+The melting point of Fermium is unknown.
+The boiling point of”...
+model-output-with-memory-id(8,0,0,0):
+“ 100.
+Fermium is a radioactive metal.
+Fermium is a member of the actinide series.
+Ferm”...
+model-output-with-memory-id(0,0,0,0):
+“ 92.
+Fermium is a radioactive metal.
+Fermium is a radioactive metal.
+Fermium is a”...
+Another example:
+28
+Published as a conference paper at ICLR 2026
+Prompt
+=
+“Panthera
+pardus
+is
+the
+scientific
+name
+for”
+#
+correct
+memory
+(10,168,2703,0)
+model-output-with-memory-id(10,168,2703,0):
+“ the leopard. It is a large cat that is native to Africa and Asia. It is the largest of the four big
+cats. It is also”...
+model-output-with-memory-id(10,168,0,0):
+“ the leopard.
+The leopard is a large cat, and is the second largest cat in the world.
+The leopard is”
+model-output-with-memory-id(10,0,0,0):
+“ the lion.
+The lion is a large cat, the largest of the four species of the genus Panthera. Lions are native
+to Africa”
+model-output-with-memory-id(0,0,0,0):
+“ the lion.
+The lion is a symbol of royalty and power.
+The lion is a symbol of the sun.
+The lion”
+For a more systematic analysis, we probed failure modes by stressing the retriever as explained
+below:
+Setup: We use a frozen 160M anchor and a non-hierarchical bank (0,0,0,16), so the retriever
+must pick one leaf memory among 164 = 65, 536 blocks (that are non-overlapping).
+Corruption protocol: For each query, we replace the nearest-neighbor leaf with each of its 15
+sibling leaves under the same level-3 parent (plausible local misrouting) and average query accuracy
+over all 16 choices (for each query accuracy is either 0 or 1). Finally we report the mean of this
+averaged accuracy over the entire benchmark (here considered Arc-Easy and Arc-Challenge with
+2376 and 1172 queries, respectively.
+Task
+Model
+Retriever
+Acc. (%)
+ArcE
+Baseline
+N/A
+55.5
+ArcE
+w/ mem.
+uncorrupted
+60.9
+ArcE
+w/ mem.
+corrupted
+55.8
+ArcC
+Baseline
+N/A
+27.1
+ArcC
+w/ mem.
+uncorrupted
+29.9
+ArcC
+w/ mem.
+corrupted
+28.2
+Table 13: Failure analysis of the memory retrieval process.
+As shown in Table 13, a wrong retrieval reduces the gain but performance remains at or above the
+no-memory baseline, indicating graceful degradation and robustness to retrieval errors. Further,
+for the hierarchical case, where two different retrievals can share memory parameters at shallower
+levels, we expect more robustness.
+29

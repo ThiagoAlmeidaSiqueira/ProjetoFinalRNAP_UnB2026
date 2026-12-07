@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TinyLex & TinyLLM ESP32-S3 Memory Dimensioning Tool</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Estilização personalizada para inputs range — a cor indica a mídia impactada */
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #1e293b;
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+      --thumb: #38bdf8;
+      --glow: rgba(56, 189, 248, 0.5);
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--thumb);
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 10px var(--glow);
+      transition: all 0.15s ease-in-out;
+    }
+    input[type=range]::-webkit-slider-thumb:hover {
+      filter: brightness(1.25);
+      transform: scale(1.15);
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--thumb);
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 10px var(--glow);
+      cursor: pointer;
+    }
+    /* Flash = verde · PSRAM = roxo · microSD = amarelo · misto = gradiente */
+    .r-flash { --thumb: #34d399; --glow: rgba(52, 211, 153, 0.55); }
+    .r-psram { --thumb: #a78bfa; --glow: rgba(167, 139, 250, 0.55); }
+    .r-sd    { --thumb: #fbbf24; --glow: rgba(251, 191, 36, 0.55); }
+    .r-mix   { --thumb: #e2e8f0; --glow: rgba(226, 232, 240, 0.45); }
+    /* Layout adaptativo por container: os cartões de uma coluna vão para 2/3/4-up
+       quando a COLUNA é larga (independe da largura da janela). */
+    .col-cards { container-type: inline-size; }
+    @container (min-width: 560px) {
+      .col-cards .cards-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .col-cards .cards-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .col-cards .cards-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .col-cards .span-full { grid-column: 1 / -1; }
+    }
+    .gauge-needle {
+      transition: left 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-3 sm:p-6 lg:p-8 selection:bg-cyan-500 selection:text-black">
+
+  <div class="w-full max-w-[2000px] mx-auto space-y-6">
+    
+    <!-- Cabeçalho -->
+    <header class="flex flex-col md:flex-row md:items-center justify-between border-b border-slate-800 pb-5 gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-medium bg-cyan-950 text-cyan-400 border border-cyan-800">
+            TinyML ESP32-S3
+          </span>
+          <span class="text-xs text-slate-400 font-mono">v1.9 // 3 colunas · métricas N · CO · I_doc</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-1">
+          Calculadora de Alocação de Memória para Micro-LLMs
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+          Dimensionamento em tempo real para o módulo <span class="text-cyan-300 font-semibold">ESP32-S3-WROOM-2-N32R16V</span> vs. modelos convencionais (N16R8).
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnResetDefault" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+          Valores TinyLex-PT (Padrão)
+        </button>
+        <button id="btnSlvDevPreset" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-cyan-400 border border-slate-700 transition">
+          Preset esp32-ai (28.9M)
+        </button>
+        <button id="btnHierMemPreset" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-fuchsia-400 border border-slate-700 transition">
+          Preset Hier-Mem (ICLR 2026)
+        </button>
+      </div>
+    </header>
+
+    <!-- Grade Principal -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- ===== COLUNA 1 · parâmetros do modelo âncora ===== -->
+      <section class="col-cards lg:col-span-4 space-y-5 bg-slate-900/60 border border-slate-800 rounded-2xl p-4 sm:p-5 backdrop-blur">
+        <div class="flex items-center justify-between border-b border-slate-800/80 pb-3">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-cyan-400 font-mono flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+            1 &middot; Modelo Âncora
+          </h2>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-slate-300" title="A cor de cada slider indica a memória que ele consome">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Flash</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-violet-400"></span>PSRAM</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>microSD</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 cards-2 gap-4 pt-1">
+          
+          <!-- Vocabulário -->
+          <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 space-y-2 span-full">
+            <div class="flex justify-between items-center text-xs">
+              <label class="font-medium text-slate-300" for="rangeVocab">Tamanho do Vocabulário</label>
+              <span id="valVocab" class="font-mono font-bold text-cyan-400 bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-800/40">4096 tokens</span>
+            </div>
+            <input type="range" id="rangeVocab" min="1024" max="32768" step="512" value="4096" class="w-full r-mix" title="Impacta PSRAM (cabeçote, int8) e Flash (tabela PLE, se ligada)">
+            <p class="text-[11px] text-slate-400 leading-tight">Impacta o cabeçote de saída e tabela PLE (Michaelis PT = 4096-6144).</p>
+          </div>
+
+          <!-- d_model -->
+          <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 space-y-2">
+            <div class="flex justify-between items-center text-xs">
+              <label class="font-medium text-slate-300" for="rangeDModel">Dimensão Oculta (d_model)</label>
+              <span id="valDModel" class="font-mono font-bold text-cyan-400 bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-800/40">256</span>
+            </div>
+            <input type="range" id="rangeDModel" min="64" max="512" step="32" value="256" class="w-full r-psram" title="Impacta PSRAM: núcleo ativo do transformer">
+            <p class="text-[11px] text-slate-400 leading-tight">Largura das projeções que transitam pela SRAM e PSRAM.</p>
+          </div>
+
+          <!-- ple_dim -->
+          <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 space-y-2">
+            <div class="flex justify-between items-center text-xs">
+              <label class="font-medium text-slate-300" for="rangePleDim">Dimensão PLE (Flash Lookup)</label>
+              <span id="valPleDim" class="font-mono font-bold text-cyan-400 bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-800/40">128</span>
+            </div>
+            <input type="range" id="rangePleDim" min="32" max="512" step="16" value="128" class="w-full r-flash" title="Impacta Flash: tabela PLE (e um pouco de PSRAM pela projeção por camada)">
+            <p class="text-[11px] text-slate-400 leading-tight">Largura das fatias lidas sob demanda por camada via Flash MMU.</p>
+          </div>
+
+          <!-- Layers -->
+          <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 space-y-2">
+            <div class="flex justify-between items-center text-xs">
+              <label class="font-medium text-slate-300" for="rangeLayers">Número de Camadas (Layers)</label>
+              <span id="valLayers" class="font-mono font-bold text-cyan-400 bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-800/40">8</span>
+            </div>
+            <input type="range" id="rangeLayers" min="2" max="18" step="1" value="8" class="w-full r-psram" title="Impacta PSRAM: núcleo (e multiplica a tabela PLE, que fica na Flash)">
+            <p class="text-[11px] text-slate-400 leading-tight">Profundidade do Transformer. Multiplica o tamanho da tabela PLE.</p>
+          </div>
+
+          <!-- d_ffn -->
+          <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 space-y-2">
+            <div class="flex justify-between items-center text-xs">
+              <label class="font-medium text-slate-300" for="rangeDFfn">Dimensão Oculta FFN (d_ffn)</label>
+              <span id="valDFfn" class="font-mono font-bold text-cyan-400 bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-800/40">512</span>
+            </div>
+            <input type="range" id="rangeDFfn" min="128" max="2048" step="64" value="512" class="w-full r-psram" title="Impacta PSRAM: matrizes densas do FFN">
+            <p class="text-[11px] text-slate-400 leading-tight">Dimensão intermediária das matrizes densas Feed-Forward.</p>
+          </div>
+
+          <!-- Cabeças de Atenção (Q e KV) -->
+          <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 space-y-2 span-full">
+            <div class="flex justify-between items-center text-xs">
+              <label class="font-medium text-slate-300">Cabeças GQA (Q / KV)</label>
+              <span id="valHeads" class="font-mono font-bold text-cyan-400 bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-800/40">8 Q / 2 KV</span>
+            </div>
+            <div class="flex gap-2">
+              <div class="w-1/2">
+                <span class="text-[10px] text-slate-400 block mb-1">Query Heads</span>
+                <input type="range" id="rangeQHeads" min="1" max="16" step="1" value="8" class="w-full r-psram" title="Impacta PSRAM: projeções Q/K/V/O">
+              </div>
+              <div class="w-1/2">
+                <span class="text-[10px] text-slate-400 block mb-1">KV Heads</span>
+                <input type="range" id="rangeKvHeads" min="1" max="8" step="1" value="2" class="w-full r-psram" title="Impacta PSRAM: KV cache (compressão GQA)">
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-tight">Proporção 4:1 comprime o KV Cache em 75% na PSRAM.</p>
+          </div>
+
+          <!-- Janela de Contexto -->
+          <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 space-y-2 span-full">
+            <div class="flex justify-between items-center text-xs">
+              <label class="font-medium text-slate-300" for="rangeCtx">Janela de Contexto (Tokens)</label>
+              <span id="valCtx" class="font-mono font-bold text-cyan-400 bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-800/40">128 tokens</span>
+            </div>
+            <input type="range" id="rangeCtx" min="32" max="2048" step="32" value="128" class="w-full r-psram" title="Impacta PSRAM: KV cache cresce linear com o contexto">
+            <p class="text-[11px] text-slate-400 leading-tight">Comprimento máximo retido pelo KV cache durante o loop de decodificação.</p>
+          </div>
+        </div>
+
+        <!-- Opções de runtime da âncora -->
+        <div class="pt-2 border-t border-slate-800">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 font-mono mb-3">
+            Opções do Runtime
+          </h3>
+          <div class="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 flex flex-col gap-2.5">
+            <label class="flex items-start gap-2 text-[11px] text-slate-300">
+              <input type="checkbox" id="chkEnablePle" class="accent-emerald-500 mt-0.5" checked>
+              <span>Habilitar tabela PLE &mdash; ocupa a Flash e divide o espaço com o banco</span>
+            </label>
+            <label class="flex items-start gap-2 text-[11px] text-slate-300">
+              <input type="checkbox" id="chkAnchorScratch" class="accent-violet-500 mt-0.5" checked>
+              <span>Reservar 1 MB de scratch/runtime na PSRAM</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Seletor de Quantização / Precisão -->
+        <div class="pt-2 border-t border-slate-800">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 font-mono mb-3">
+            Precisão Numérica & Quantização
+          </h3>
+          <div class="grid grid-cols-1 cards-3 gap-3">
+            
+            <div class="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+              <label class="text-[11px] font-medium text-slate-300 block mb-1.5" for="selQuantPle">Tabela PLE (Flash)</label>
+              <select id="selQuantPle" class="w-full bg-slate-900 border border-slate-700 text-cyan-300 text-xs rounded-lg p-2 focus:ring-1 focus:ring-cyan-500 font-mono outline-none">
+                <option value="4" selected>4-bit (0.50 B/p)</option>
+                <option value="8">8-bit (1.00 B/p)</option>
+                <option value="1.58">1.58-bit Ternary (0.20 B/p)</option>
+              </select>
+            </div>
+
+            <div class="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+              <label class="text-[11px] font-medium text-slate-300 block mb-1.5" for="selQuantCore">Núcleo Denso (PSRAM)</label>
+              <select id="selQuantCore" class="w-full bg-slate-900 border border-slate-700 text-cyan-300 text-xs rounded-lg p-2 focus:ring-1 focus:ring-cyan-500 font-mono outline-none">
+                <option value="4" selected>4-bit Int (0.50 B/p)</option>
+                <option value="8">8-bit Int (1.00 B/p)</option>
+              </select>
+            </div>
+
+            <div class="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+              <label class="text-[11px] font-medium text-slate-300 block mb-1.5" for="selQuantKv">KV Cache (PSRAM)</label>
+              <select id="selQuantKv" class="w-full bg-slate-900 border border-slate-700 text-cyan-300 text-xs rounded-lg p-2 focus:ring-1 focus:ring-cyan-500 font-mono outline-none">
+                <option value="8" selected>8-bit Quantizado</option>
+                <option value="16">FP16 Padrão</option>
+              </select>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== COLUNA 2 · banco de memórias hierárquico ===== -->
+      <section class="col-cards lg:col-span-4 space-y-5 bg-slate-900/60 border border-fuchsia-900/30 rounded-2xl p-4 sm:p-5 backdrop-blur">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-fuchsia-400 font-mono">
+            2 &middot; Banco de Memórias Hierárquico
+          </h2>
+          <span class="text-[10px] font-mono text-slate-500">|W| = c&#8320;&middot;&Sigma; r&#7524;&middot;k&#7488; &nbsp;|&nbsp; |R| = c&#8320;&middot;&Sigma; r&#7524;</span>
+        </div>
+
+        <div class="grid grid-cols-1 cards-2 gap-4">
+            <!-- Fator de ramificação + níveis -->
+            <div class="bg-slate-950/60 p-3.5 rounded-xl border border-fuchsia-900/40 space-y-2">
+              <div class="flex justify-between items-center text-xs">
+                <label class="font-medium text-slate-300" for="selK">Ramificação k / Profundidade p</label>
+                <span id="valKp" class="font-mono font-bold text-fuchsia-400 bg-fuchsia-950/40 px-2 py-0.5 rounded border border-fuchsia-800/40">k=16 · p=3</span>
+              </div>
+              <div class="flex gap-2">
+                <select id="selK" class="w-1/2 bg-slate-900 border border-slate-700 text-fuchsia-300 text-xs rounded-lg p-2 font-mono outline-none">
+                  <option value="8">k = 8</option>
+                  <option value="16" selected>k = 16</option>
+                  <option value="32">k = 32</option>
+                </select>
+                <input type="range" id="rangeLevels" min="1" max="4" step="1" value="2" class="w-1/2 r-sd">
+              </div>
+              <p class="text-[11px] text-slate-400 leading-tight">Nº de blocos por nível = k^l (16, 256, 4096, 65536).</p>
+            </div>
+
+            <!-- Quantização do banco -->
+            <div class="bg-slate-950/60 p-3.5 rounded-xl border border-fuchsia-900/40 space-y-2">
+              <div class="flex justify-between items-center text-xs">
+                <label class="font-medium text-slate-300" for="selQuantBank">Quantização do Banco (Flash)</label>
+                <span id="valBankBits" class="font-mono font-bold text-fuchsia-400 bg-fuchsia-950/40 px-2 py-0.5 rounded border border-fuchsia-800/40">4 bits</span>
+              </div>
+              <select id="selQuantBank" class="w-full bg-slate-900 border border-slate-700 text-fuchsia-300 text-xs rounded-lg p-2 font-mono outline-none">
+                <option value="2">2-bit (0.25 B/p)</option>
+                <option value="3">3-bit (0.375 B/p)</option>
+                <option value="4" selected>4-bit (0.50 B/p)</option>
+                <option value="8">8-bit (1.00 B/p)</option>
+              </select>
+              <p class="text-[11px] text-slate-400 leading-tight">Bancos grandes degradam menos sob PTQ agressivo que o núcleo denso.</p>
+            </div>
+
+            <!-- Multiplicadores r_l -->
+            <div class="bg-slate-950/60 p-3.5 rounded-xl border border-fuchsia-900/40 space-y-2 span-full">
+              <div class="flex justify-between items-center text-xs">
+                <label class="font-medium text-slate-300">Multiplicadores r&#7524; por nível (0 = nível desativado)</label>
+                <span id="valR" class="font-mono font-bold text-fuchsia-400 bg-fuchsia-950/40 px-2 py-0.5 rounded border border-fuchsia-800/40">(0, 0, 0, 0)</span>
+              </div>
+              <div class="grid grid-cols-2 cards-4 gap-3">
+                <div>
+                  <span class="text-[10px] text-slate-400 block mb-1">r1 (nível 1)</span>
+                  <input type="range" id="rangeR1" min="0" max="256" step="1" value="0" class="w-full r-sd" title="Impacta a mídia do banco (Flash interna ou microSD, conforme o backend)">
+                  <span id="valR1" class="text-[10px] font-mono text-fuchsia-300">0</span>
+                </div>
+                <div>
+                  <span class="text-[10px] text-slate-400 block mb-1">r2 (nível 2)</span>
+                  <input type="range" id="rangeR2" min="0" max="128" step="1" value="0" class="w-full r-sd">
+                  <span id="valR2" class="text-[10px] font-mono text-fuchsia-300">0</span>
+                </div>
+                <div>
+                  <span class="text-[10px] text-slate-400 block mb-1">r3 (nível 3)</span>
+                  <input type="range" id="rangeR3" min="0" max="32" step="1" value="0" class="w-full r-sd">
+                  <span id="valR3" class="text-[10px] font-mono text-fuchsia-300">0</span>
+                </div>
+                <div>
+                  <span class="text-[10px] text-slate-400 block mb-1">r4 (nível 4)</span>
+                  <input type="range" id="rangeR4" min="0" max="8" step="1" value="0" class="w-full r-sd">
+                  <span id="valR4" class="text-[10px] font-mono text-fuchsia-300">0</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Backend de armazenamento do banco -->
+            <div class="bg-slate-950/60 p-3.5 rounded-xl border border-fuchsia-900/40 space-y-2 span-full">
+              <div class="flex justify-between items-center text-xs">
+                <label class="font-medium text-slate-300" for="selStorage">Backend do Banco (armazenamento)</label>
+                <span id="valStorage" class="font-mono font-bold text-fuchsia-400 bg-fuchsia-950/40 px-2 py-0.5 rounded border border-fuchsia-800/40">Flash interna · mmap</span>
+              </div>
+              <div class="grid grid-cols-1 cards-2 gap-2">
+                <select id="selStorage" class="bg-slate-900 border border-slate-700 text-fuchsia-300 text-xs rounded-lg p-2 font-mono outline-none">
+                  <option value="flash" selected>Flash interna (mmap / XIP)</option>
+                  <option value="sdmmc">microSD — SDMMC 4-bit</option>
+                  <option value="sdspi">microSD — SPI (1-bit)</option>
+                </select>
+                <select id="selSdSize" class="bg-slate-900 border border-slate-700 text-fuchsia-300 text-xs rounded-lg p-2 font-mono outline-none">
+                  <option value="1024">microSD 1 GB</option>
+                  <option value="4096" selected>microSD 4 GB</option>
+                  <option value="8192">microSD 8 GB</option>
+                  <option value="16384">microSD 16 GB</option>
+                  <option value="32768">microSD 32 GB</option>
+                </select>
+                <select id="selTier" class="span-full bg-slate-900 border border-slate-700 text-fuchsia-300 text-xs rounded-lg p-2 font-mono outline-none">
+                  <option value="flat" selected>Banco inteiro no backend</option>
+                  <option value="hybrid">Híbrido: níveis 1–2 na Flash, 3–4 no SD</option>
+                </select>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-tight">
+                Latência do SDMMC 4-bit: 12 MB/s seq. + 0,2 ms/requisição (estimativa; validar com benchmark).
+                O híbrido é a Fig. 5 do paper: níveis rasos em memória rápida, profundos em armazenamento lento.
+              </p>
+            </div>
+
+        </div>
+
+        <!-- Cartão do Banco de Memórias Hierárquico -->
+        <div class="bg-gradient-to-br from-fuchsia-950/30 to-slate-950 border border-fuchsia-900/50 rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono uppercase tracking-wider text-fuchsia-300">Banco Hierárquico &amp; Fetch</span>
+            <span id="badgeBank" class="text-xs font-mono bg-fuchsia-950 text-fuchsia-300 border border-fuchsia-800/50 px-2 py-0.5 rounded">—</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 text-xs font-mono">
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">BANCO |W| (ARMAZENAMENTO)</span>
+              <span id="statBankParams" class="text-fuchsia-300 font-bold text-sm">28.8M</span>
+              <span id="statBankMb" class="text-slate-500 block text-[10px]">14.4 MB</span>
+            </div>
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">FETCH |R(x;W)| (PSRAM)</span>
+              <span id="statFetchParams" class="text-amber-300 font-bold text-sm">0.84M</span>
+              <span id="statFetchMb" class="text-slate-500 block text-[10px]">0.42 MB</span>
+            </div>
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">OCUPAÇÃO POR MÍDIA</span>
+              <span id="statMedia" class="text-slate-200 font-bold text-[11px]">—</span>
+            </div>
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">FETCH / ÂNCORA</span>
+              <span id="statFetchRatio" class="text-emerald-300 font-bold text-[11px]">—</span>
+              <span id="statBankRatio" class="text-slate-500 block text-[10px]">banco/fetch —</span>
+            </div>
+          </div>
+
+          <div class="border-t border-fuchsia-900/40 pt-3 space-y-1.5 text-[11px] font-mono">
+            <div class="flex justify-between">
+              <span class="text-slate-400">Tráfego PSRAM por token:</span>
+              <span id="statTraffic" class="text-purple-300">—</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Latência de fetch:</span>
+              <span id="statFetchLatency" class="text-amber-300">—</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Throughput estimado:</span>
+              <span id="statToks" class="text-emerald-300 font-bold">—</span>
+            </div>
+          </div>
+
+          <button id="btnAutoSearch" class="w-full px-3 py-2 rounded-lg text-xs font-semibold bg-fuchsia-900/60 hover:bg-fuchsia-800/60 text-fuchsia-100 border border-fuchsia-700 transition">
+            ▶ Varredura automática: maior âncora viável no N32R16V
+          </button>
+          <p id="autoSearchVerdict" class="text-[11px] text-slate-400 leading-tight"></p>
+        </div>
+
+      </section>
+
+      <!-- ===== COLUNA 3 · consolidação de tamanhos ===== -->
+      <section class="col-cards lg:col-span-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3 px-1">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-300 font-mono">
+            3 &middot; Consolidação de Tamanhos
+          </h2>
+          <span class="text-[10px] font-mono text-slate-500">Flash &middot; PSRAM &middot; microSD</span>
+        </div>
+        
+        <!-- Cartão Resumo de Parâmetros -->
+        <div class="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Total de Parâmetros</span>
+            <span class="text-xs font-mono bg-emerald-950 text-emerald-400 border border-emerald-800/50 px-2 py-0.5 rounded">
+              Status Operacional
+            </span>
+          </div>
+
+          <div class="flex items-baseline gap-2">
+            <div id="statTotalParams" class="text-3xl sm:text-4xl font-extrabold font-mono tracking-tight text-white">48.2M</div>
+            <span class="text-xs text-slate-400 font-mono">parâmetros armazenados</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 pt-2 text-xs font-mono">
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">TABELA PLE (FLASH)</span>
+              <span id="statPleParams" class="text-cyan-400 font-bold text-sm">41.9M</span>
+            </div>
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">NÚCLEO ATIVO (PSRAM)</span>
+              <span id="statCoreParams" class="text-purple-400 font-bold text-sm">6.3M</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ===== Métricas de Capacidade (N · CO · I_doc) ===== -->
+        <div class="bg-slate-900/60 border border-cyan-900/40 rounded-2xl p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-cyan-400 font-mono">Métricas de Capacidade</h2>
+            <span class="text-[10px] font-mono text-slate-500">N &middot; CO &middot; I<sub>doc</sub></span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-center font-mono">
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">N FUNCIONAL</span>
+              <span id="statN" class="text-white font-bold text-sm">—</span>
+              <span id="statNnoEmb" class="text-slate-500 block text-[9px]">—</span>
+            </div>
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">CO / TOKEN</span>
+              <span id="statCO" class="text-cyan-300 font-bold text-sm">—</span>
+              <span id="statCOdoc" class="text-slate-500 block text-[9px]">—</span>
+            </div>
+            <div class="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80">
+              <span class="text-slate-400 block text-[10px]">I<sub>doc</sub></span>
+              <span id="statIDoc" class="text-emerald-300 font-bold text-sm">—</span>
+              <span id="statIDocVs" class="text-slate-500 block text-[9px]">—</span>
+            </div>
+          </div>
+
+          <div class="text-[11px] font-mono space-y-1 border-t border-slate-800/80 pt-2">
+            <div class="flex justify-between">
+              <span class="text-slate-400">Atenção (GQA):</span>
+              <span id="mAttn" class="text-violet-300">—</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">FFN:</span>
+              <span id="mFfn" class="text-violet-300">—</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Embeddings (V&middot;d, amarrado):</span>
+              <span id="mEmb" class="text-slate-300">—</span>
+            </div>
+            <div class="flex justify-between border-t border-slate-800/60 pt-1">
+              <span class="text-slate-400">N pela equação do texto:</span>
+              <span id="mNeq" class="text-amber-300">—</span>
+            </div>
+          </div>
+
+          <label class="flex items-start gap-2 text-[10px] text-slate-400 leading-tight">
+            <input type="checkbox" id="chkSwiGlu" class="accent-cyan-500 mt-0.5">
+            <span>Equação com FFN <b>SwiGLU</b> (3&middot;d&middot;d_ffn). Desligado = 2&middot;d&middot;d_ffn, a convenção
+              que o simulador usa (MLP de 2 matrizes; equivale a SwiGLU com d_ff = ⅔&middot;d_ffn).</span>
+          </label>
+
+          <p id="mNote" class="text-[10px] text-slate-500 leading-tight"></p>
+
+          <div class="overflow-x-auto border-t border-slate-800/80 pt-2">
+            <table class="w-full text-[10px] font-mono">
+              <thead>
+                <tr class="text-slate-500">
+                  <th class="text-left font-medium">modelo</th>
+                  <th class="text-right font-medium">N</th>
+                  <th class="text-right font-medium">CO/token</th>
+                  <th class="text-right font-medium">I<sub>doc</sub></th>
+                  <th class="text-right font-medium">rel.</th>
+                </tr>
+              </thead>
+              <tbody id="metricsTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Barras Graduadas de Capacidade de Hardware -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-6">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-cyan-400 font-mono flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+            Eixos de Alocação de Memória
+          </h2>
+
+          <!-- Eixo FLASH -->
+          <div class="space-y-2">
+            <div class="flex justify-between items-baseline text-xs">
+              <span class="font-medium text-slate-300 flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
+                Flash Memory Utilizada (PLE + Firmware)
+              </span>
+              <span id="statFlashUsage" class="font-mono font-bold text-emerald-300">21.9 MB / 32 MB</span>
+            </div>
+
+            <!-- Trilho Graduado da Flash -->
+            <div class="relative w-full h-7 bg-slate-950 rounded-lg border border-slate-800 overflow-hidden">
+              <!-- Barra de preenchimento -->
+              <div id="barFlash" class="h-full bg-emerald-500/50 border-r-2 border-emerald-400 transition-all duration-300" style="width: 68%;"></div>
+              
+              <!-- Marcador 8 MB (25%) -->
+              <div class="absolute top-0 bottom-0 left-[25%] w-[1px] bg-slate-700 pointer-events-none"></div>
+              <span class="absolute top-1 left-[25%] -translate-x-1/2 text-[9px] font-mono text-slate-500">8M</span>
+
+              <!-- Marcador 16 MB (50%) Convencional -->
+              <div class="absolute top-0 bottom-0 left-[50%] w-[1.5px] bg-slate-600 pointer-events-none"></div>
+              <span class="absolute bottom-0.5 left-[50%] -translate-x-1/2 text-[9px] font-mono text-slate-400 font-semibold bg-slate-950/80 px-1 rounded">16MB</span>
+
+              <!-- Marcador 32 MB (100%) N32R16V -->
+              <div class="absolute top-0 bottom-0 right-0 w-[2px] bg-emerald-500 pointer-events-none"></div>
+              <span class="absolute bottom-0.5 right-1 text-[9px] font-mono text-emerald-400 font-semibold bg-slate-950/80 px-1 rounded">32MB</span>
+            </div>
+            
+            <div class="flex justify-between text-[10px] text-slate-400 font-mono">
+              <span>0 MB</span>
+              <span class="text-slate-400">Limite ESP32-S3 Convencional (16MB)</span>
+              <span class="text-emerald-400 font-semibold">Teto N32R16V (32MB)</span>
+            </div>
+          </div>
+
+          <!-- Eixo PSRAM -->
+          <div class="space-y-2 pt-2 border-t border-slate-800/80">
+            <div class="flex justify-between items-baseline text-xs">
+              <span class="font-medium text-slate-300 flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-violet-400 inline-block"></span>
+                PSRAM Utilizada (Core + Head + KV Cache)
+              </span>
+              <span id="statPsramUsage" class="font-mono font-bold text-violet-300">5.8 MB / 16 MB</span>
+            </div>
+
+            <!-- Trilho Graduado da PSRAM -->
+            <div class="relative w-full h-7 bg-slate-950 rounded-lg border border-slate-800 overflow-hidden">
+              <!-- Barra de preenchimento -->
+              <div id="barPsram" class="h-full bg-violet-500/50 border-r-2 border-violet-400 transition-all duration-300" style="width: 36%;"></div>
+
+              <!-- Marcador 2 MB (12.5%) -->
+              <div class="absolute top-0 bottom-0 left-[12.5%] w-[1px] bg-slate-700 pointer-events-none"></div>
+              <span class="absolute top-1 left-[12.5%] -translate-x-1/2 text-[9px] font-mono text-slate-500">2M</span>
+
+              <!-- Marcador 8 MB (50%) Convencional R8 -->
+              <div class="absolute top-0 bottom-0 left-[50%] w-[1.5px] bg-slate-600 pointer-events-none"></div>
+              <span class="absolute bottom-0.5 left-[50%] -translate-x-1/2 text-[9px] font-mono text-slate-400 font-semibold bg-slate-950/80 px-1 rounded">8MB</span>
+
+              <!-- Marcador 16 MB (100%) N32R16V -->
+              <div class="absolute top-0 bottom-0 right-0 w-[2px] bg-emerald-500 pointer-events-none"></div>
+              <span class="absolute bottom-0.5 right-1 text-[9px] font-mono text-emerald-400 font-semibold bg-slate-950/80 px-1 rounded">16MB</span>
+            </div>
+
+            <div class="flex justify-between text-[10px] text-slate-400 font-mono">
+              <span>0 MB</span>
+              <span class="text-slate-400">Limite ESP32-S3 Convencional (8MB)</span>
+              <span class="text-emerald-400 font-semibold">Teto N32R16V (16MB)</span>
+            </div>
+          </div>
+
+          <!-- Eixo SD (cartão microSD) -->
+          <div class="space-y-2 pt-2 border-t border-slate-800/80">
+            <div class="flex justify-between items-baseline text-xs">
+              <span class="font-medium text-slate-300 flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+                microSD Utilizado <span id="lblSdCard" class="text-slate-500">(não selecionado)</span>
+              </span>
+              <span id="statSdUsage" class="font-mono font-bold text-amber-300">0,00 MB / 0 MB</span>
+            </div>
+
+            <div class="relative w-full h-7 bg-slate-950 rounded-lg border border-slate-800 overflow-hidden">
+              <div id="barSd" class="h-full bg-amber-400/60 border-r-2 border-amber-300 transition-all duration-300" style="width: 0%;"></div>
+              <div class="absolute top-0 bottom-0 left-[50%] w-[1px] bg-slate-700 pointer-events-none"></div>
+              <div class="absolute top-0 bottom-0 left-[80%] w-[1px] bg-amber-500/50 pointer-events-none"></div>
+              <span class="absolute top-1 left-[80%] -translate-x-1/2 text-[9px] font-mono text-amber-400/90">80%</span>
+              <div class="absolute top-0 bottom-0 right-0 w-[2px] bg-amber-300 pointer-events-none"></div>
+            </div>
+
+            <div class="flex justify-between text-[10px] text-slate-400 font-mono">
+              <span>0 GB</span>
+              <span id="statSdPct" class="text-fuchsia-300 font-semibold">0,0%</span>
+              <span id="statSdFree" class="text-slate-300">—</span>
+            </div>
+            <p id="sdNote" class="text-[10px] text-slate-500 leading-tight">
+              Só os níveis alocados ao cartão entram aqui. A barra é linear no tamanho do cartão
+              escolhido — com 32 GB e um banco de ~160 MB ela fica quase vazia, o que é a informação.
+            </p>
+          </div>
+
+          <!-- Diagnóstico de Compatibilidade por Placa -->
+          <div class="pt-3 border-t border-slate-800 space-y-2.5">
+            <span class="text-xs font-mono uppercase tracking-wider text-slate-400 block">Diagnóstico de Implantação</span>
+
+            <!-- Status Convencional -->
+            <div id="cardStatusLegacy" class="flex items-center justify-between p-3 rounded-xl border bg-slate-950/60 text-xs">
+              <div>
+                <span class="font-semibold block text-slate-200">ESP32-S3 Padrão (N16R8)</span>
+                <span id="descStatusLegacy" class="text-[11px] text-slate-400">Flash 16MB // PSRAM 8MB</span>
+              </div>
+              <span id="badgeStatusLegacy" class="font-mono text-[11px] px-2.5 py-1 rounded-md font-bold">...</span>
+            </div>
+
+            <!-- Status N32R16V -->
+            <div id="cardStatusN32" class="flex items-center justify-between p-3 rounded-xl border bg-slate-950/60 text-xs">
+              <div>
+                <span class="font-semibold block text-slate-200">ESP32-S3-WROOM-2-N32R16V</span>
+                <span id="descStatusN32" class="text-[11px] text-slate-400">Flash Octal 32MB // PSRAM Octal 16MB</span>
+              </div>
+              <span id="badgeStatusN32" class="font-mono text-[11px] px-2.5 py-1 rounded-md font-bold">...</span>
+            </div>
+
+          </div>
+
+          <!-- Detalhamento Físico de Memória -->
+          <div class="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800 space-y-2 text-xs font-mono">
+            <span class="text-slate-400 text-[11px] block border-b border-slate-800/80 pb-1">DISCRIMINAÇÃO DOS BYTES</span>
+            <div class="flex justify-between text-slate-300">
+              <span>Tabela PLE (Flash):</span>
+              <span id="detailPleMb" class="text-cyan-400">20.97 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300">
+              <span>Banco Hierárquico (Flash):</span>
+              <span id="detailBankMb" class="text-fuchsia-400">0.00 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300">
+              <span>Banco Hierárquico (microSD):</span>
+              <span id="detailSdMb" class="text-fuchsia-300">0.00 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300">
+              <span>Firmware + Partições Base:</span>
+              <span class="text-slate-400">2.50 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300">
+              <span>Núcleo Ativo Transformer (PSRAM):</span>
+              <span id="detailCoreMb" class="text-purple-400">3.15 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300">
+              <span>Cabeçote de Saída (Output Head 8-bit):</span>
+              <span id="detailHeadMb" class="text-purple-400">1.05 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300">
+              <span>KV Cache Dinâmico (PSRAM):</span>
+              <span id="detailKvMb" class="text-purple-400">0.26 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300">
+              <span>Fetch do Banco (PSRAM):</span>
+              <span id="detailFetchMb" class="text-amber-400">0.00 MB</span>
+            </div>
+            <div class="flex justify-between text-slate-300 border-t border-slate-800/80 pt-1">
+              <span>Taxa de Leitura da Flash por Token:</span>
+              <span id="detailBandwidth" class="text-emerald-400">~512 Bytes</span>
+            </div>
+          </div>
+
+        </div>
+
+      </section>
+
+      <!-- ===== Varredura de backends (largura total) ===== -->
+      <section class="lg:col-span-12">
+        <!-- Resultado da Varredura Automática -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-emerald-400 font-mono">Backend do Banco: Flash × microSD × Híbrido</h2>
+          <div id="sweepTable" class="overflow-x-auto text-[10px] font-mono">
+            <p class="text-slate-500">Execute a varredura para listar os candidatos.</p>
+          </div>
+          <pre id="sweepJson" class="hidden"></pre>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Rodapé Técnico com Fórmulas e Referências -->
+    <footer class="border-t border-slate-800 pt-5 pb-6 text-xs text-slate-400 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div>
+        <p class="font-semibold text-slate-300">Baseado em fórmulas de hardware-mapping comprovadas:</p>
+        <p class="text-[11px] text-slate-400 mt-0.5">
+          $\text{PLE Params} = V \times \text{ple\_dim} \times L$ &nbsp;|&nbsp; 
+          $\text{GQA KV Cache} = 2 \times L \times K_{\text{heads}} \times (d_{\text{model}} / Q_{\text{heads}}) \times \text{ctx} \times \text{bytes}$
+        </p>
+      </div>
+      <div class="flex gap-4 font-mono text-[11px]">
+        <span class="text-cyan-400">slvDev/esp32-ai</span>
+        <span class="text-slate-500">•</span>
+        <span class="text-purple-400">DaveBben/esp32-llm</span>
+        <span class="text-slate-500">•</span>
+        <span class="text-emerald-400">MobileLLM-R1</span>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    // Referências dos Elementos
+    const rangeVocab = document.getElementById('rangeVocab');
+    const rangeDModel = document.getElementById('rangeDModel');
+    const rangePleDim = document.getElementById('rangePleDim');
+    const rangeLayers = document.getElementById('rangeLayers');
+    const rangeDFfn = document.getElementById('rangeDFfn');
+    const rangeQHeads = document.getElementById('rangeQHeads');
+    const rangeKvHeads = document.getElementById('rangeKvHeads');
+    const rangeCtx = document.getElementById('rangeCtx');
+
+    const selQuantPle = document.getElementById('selQuantPle');
+    const selQuantCore = document.getElementById('selQuantCore');
+    const selQuantKv = document.getElementById('selQuantKv');
+
+    // Labels de Valores
+    const valVocab = document.getElementById('valVocab');
+    const valDModel = document.getElementById('valDModel');
+    const valPleDim = document.getElementById('valPleDim');
+    const valLayers = document.getElementById('valLayers');
+    const valDFfn = document.getElementById('valDFfn');
+    const valHeads = document.getElementById('valHeads');
+    const valCtx = document.getElementById('valCtx');
+
+    // Displays Numéricos
+    const statTotalParams = document.getElementById('statTotalParams');
+    const statPleParams = document.getElementById('statPleParams');
+    const statCoreParams = document.getElementById('statCoreParams');
+    // métricas de capacidade
+    const statN = document.getElementById('statN');
+    const statNnoEmb = document.getElementById('statNnoEmb');
+    const statCO = document.getElementById('statCO');
+    const statCOdoc = document.getElementById('statCOdoc');
+    const statIDoc = document.getElementById('statIDoc');
+    const statIDocVs = document.getElementById('statIDocVs');
+    const mAttn = document.getElementById('mAttn');
+    const mFfn = document.getElementById('mFfn');
+    const mEmb = document.getElementById('mEmb');
+    const mNeq = document.getElementById('mNeq');
+    const mNote = document.getElementById('mNote');
+    const metricsTable = document.getElementById('metricsTable');
+    const chkSwiGlu = document.getElementById('chkSwiGlu');
+
+    const statFlashUsage = document.getElementById('statFlashUsage');
+    const statPsramUsage = document.getElementById('statPsramUsage');
+    const barFlash = document.getElementById('barFlash');
+    const barPsram = document.getElementById('barPsram');
+    const barSd = document.getElementById('barSd');
+    const statSdUsage = document.getElementById('statSdUsage');
+    const statSdPct = document.getElementById('statSdPct');
+    const statSdFree = document.getElementById('statSdFree');
+    const lblSdCard = document.getElementById('lblSdCard');
+    const sdNote = document.getElementById('sdNote');
+
+    const cardStatusLegacy = document.getElementById('cardStatusLegacy');
+    const badgeStatusLegacy = document.getElementById('badgeStatusLegacy');
+    const descStatusLegacy = document.getElementById('descStatusLegacy');
+
+    const cardStatusN32 = document.getElementById('cardStatusN32');
+    const badgeStatusN32 = document.getElementById('badgeStatusN32');
+    const descStatusN32 = document.getElementById('descStatusN32');
+
+    const detailPleMb = document.getElementById('detailPleMb');
+    const detailBankMb = document.getElementById('detailBankMb');
+    const detailCoreMb = document.getElementById('detailCoreMb');
+    const detailHeadMb = document.getElementById('detailHeadMb');
+    const detailKvMb = document.getElementById('detailKvMb');
+    const detailFetchMb = document.getElementById('detailFetchMb');
+    const detailBandwidth = document.getElementById('detailBandwidth');
+
+    const btnResetDefault = document.getElementById('btnResetDefault');
+    const btnSlvDevPreset = document.getElementById('btnSlvDevPreset');
+    const btnHierMemPreset = document.getElementById('btnHierMemPreset');
+
+    // ===== Banco de Memórias Hierárquico (ICLR 2026) =====
+    const selK = document.getElementById('selK');
+    const rangeLevels = document.getElementById('rangeLevels');
+    const selQuantBank = document.getElementById('selQuantBank');
+    const rangeR1 = document.getElementById('rangeR1');
+    const rangeR2 = document.getElementById('rangeR2');
+    const rangeR3 = document.getElementById('rangeR3');
+    const rangeR4 = document.getElementById('rangeR4');
+    const chkEnablePle = document.getElementById('chkEnablePle');
+    const chkAnchorScratch = document.getElementById('chkAnchorScratch');
+
+    // ===== Cor por mídia impactada (Flash verde · PSRAM roxo · microSD amarelo) =====
+    const MEDIA_COLORS = { 'r-flash': '#34d399', 'r-psram': '#a78bfa', 'r-sd': '#fbbf24', 'r-mix': '#cbd5e1' };
+    // Único lugar a auditar a classificação de cada controle.
+    const ARCH_SLIDERS = ['rangeVocab', 'rangeDModel', 'rangePleDim', 'rangeLayers',
+      'rangeDFfn', 'rangeQHeads', 'rangeKvHeads', 'rangeCtx'];
+    const BANK_SLIDERS = ['rangeR1', 'rangeR2', 'rangeR3', 'rangeR4', 'rangeLevels'];
+
+    function mediaOf(el) {
+      for (const cls in MEDIA_COLORS) if (el.classList.contains(cls)) return cls;
+      return null;
+    }
+
+    function badgeFor(el) {
+      const direct = el.parentElement && el.parentElement.querySelector('span[id^="val"]');
+      if (direct) return direct;
+      const card = el.closest('.rounded-xl');
+      if (!card) return null;
+      const all = card.querySelectorAll('span[id^="val"]');
+      return all.length === 1 ? all[0] : null;
+    }
+
+    function paintSlider(el) {
+      if (!el || el.type !== 'range') return;
+      const media = mediaOf(el);
+      const min = parseFloat(el.min || '0'), max = parseFloat(el.max || '100');
+      const v = parseFloat(el.value);
+      const pct = Math.max(0, Math.min(100, ((v - min) / ((max - min) || 1)) * 100));
+      if (media === 'r-mix') {
+        // misto: degradê verde → roxo dentro da parte preenchida
+        el.style.background = `linear-gradient(90deg, #34d399 0%, #a78bfa ${pct}%, #1e293b ${pct}%, #1e293b 100%)`;
+      } else {
+        const fill = MEDIA_COLORS[media] || '#38bdf8';
+        el.style.background = `linear-gradient(90deg, ${fill} 0%, ${fill} ${pct}%, #1e293b ${pct}%, #1e293b 100%)`;
+      }
+      // badge do valor herda a cor da mídia
+      const badge = badgeFor(el);
+      if (badge) {
+        const color = MEDIA_COLORS[media] || '#38bdf8';
+        badge.style.color = color;
+        badge.style.borderColor = color + '66';
+        badge.style.backgroundColor = color + '1f';
+      }
+      const label = el.parentElement && el.parentElement.querySelector('label');
+      if (label && el.title) label.title = el.title;
+    }
+
+    function paintAllSliders() {
+      document.querySelectorAll('input[type="range"]').forEach(paintSlider);
+    }
+
+    // Selects também indicam a mídia que estressam.
+    function paintSelects() {
+      const map = { selQuantPle: '#34d399', selQuantCore: '#a78bfa', selQuantKv: '#a78bfa',
+        selStorage: '#fbbf24', selSdSize: '#fbbf24', selTier: '#fbbf24' };
+      for (const id in map) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        el.style.borderColor = map[id] + '80';
+        el.style.color = map[id];
+      }
+    }
+
+    // Os sliders do banco herdam a cor da mídia onde o banco realmente mora.
+    function paintBankSliders(hasSdBlocks) {
+      const media = hasSdBlocks ? 'r-sd' : 'r-flash';
+      BANK_SLIDERS.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('r-sd', 'r-flash');
+        el.classList.add(media);
+        el.title = hasSdBlocks
+          ? 'Impacta microSD: banco de memórias (troca de cartão)'
+          : 'Impacta Flash interna: banco de memórias';
+        paintSlider(el);
+      });
+      if (selQuantBank) {
+        selQuantBank.style.borderColor = hasSdBlocks ? '#fbbf2480' : '#34d39980';
+        selQuantBank.style.color = hasSdBlocks ? '#fbbf24' : '#34d399';
+      }
+      const color = hasSdBlocks ? '#fbbf24' : '#34d399';
+      [valBankBits, valR].forEach(badge => {
+        if (!badge) return;
+        badge.style.color = color;
+        badge.style.borderColor = color + '66';
+        badge.style.backgroundColor = color + '1f';
+      });
+    }
+
+    const valKp = document.getElementById('valKp');
+    const valBankBits = document.getElementById('valBankBits');
+    const valR = document.getElementById('valR');
+    const valR1 = document.getElementById('valR1');
+    const valR2 = document.getElementById('valR2');
+    const valR3 = document.getElementById('valR3');
+    const valR4 = document.getElementById('valR4');
+
+    const statBankParams = document.getElementById('statBankParams');
+    const statBankMb = document.getElementById('statBankMb');
+    const statFetchParams = document.getElementById('statFetchParams');
+    const statFetchMb = document.getElementById('statFetchMb');
+    const statBlockSizes = document.getElementById('statBlockSizes');
+    const statFetchRatio = document.getElementById('statFetchRatio');
+    const statBankRatio = document.getElementById('statBankRatio');
+    const statTraffic = document.getElementById('statTraffic');
+    const statFetchLatency = document.getElementById('statFetchLatency');
+    const statToks = document.getElementById('statToks');
+    const badgeBank = document.getElementById('badgeBank');
+    const btnAutoSearch = document.getElementById('btnAutoSearch');
+    const autoSearchVerdict = document.getElementById('autoSearchVerdict');
+    const sweepTable = document.getElementById('sweepTable');
+    const sweepJson = document.getElementById('sweepJson');
+
+    // Constantes físicas medidas no ESP32-S3 (slvDev/esp32-ai, 2026-07-21)
+    const PSRAM_BW_BPS = 60.7 * 1024 * 1024;   // leitura sequencial em PSRAM
+    const FLASH_ROW_US = 20.3;                  // leitura aleatória de 512 B
+    const FLASH_ROW_BYTES = 512;
+    const FLASH_TOTAL_MB = 32.0;                // N32R16V
+    const PSRAM_TOTAL_MB = 16.0;                // N32R16V
+    const FLASH_RESERVED_MB = 2.5;              // app + bootloader + partições + tokenizer
+    const PSRAM_RESERVED_MB = 1.5;              // heap IDF + pilhas + MMU
+    const MB = 1024 * 1024;
+
+    // Perfis de mídia para o banco. Flash: 20,3 us / 512 B medidos (~25,2 MB/s equivalentes).
+    // microSD: estimativas conservadoras — SDMMC 4-bit @40 MHz tem teto teórico de 20 MB/s.
+    const MEDIA = {
+      flash: { seqBps: 25.2e6, reqMs: 0.02, name: 'Flash interna' },
+      sdmmc: { seqBps: 12e6, reqMs: 0.20, name: 'microSD SDMMC 4-bit' },
+      sdspi: { seqBps: 3e6, reqMs: 0.50, name: 'microSD SPI' }
+    };
+
+    const selStorage = document.getElementById('selStorage');
+    const selSdSize = document.getElementById('selSdSize');
+    const selTier = document.getElementById('selTier');
+    const valStorage = document.getElementById('valStorage');
+    const statMedia = document.getElementById('statMedia');
+    const detailSdMb = document.getElementById('detailSdMb');
+
+    function storageSpec() {
+      const kind = selStorage.value;
+      const sdMb = parseInt(selSdSize.value, 10);
+      const flashCapBytes = Math.max(0, FLASH_TOTAL_MB - FLASH_RESERVED_MB) * MB;
+      if (kind === 'flash') {
+        return { kind, label: 'Flash interna', flashCapBytes, sdCapBytes: 0, levels: () => 'flash' };
+      }
+      const sdBackend = kind;
+      if (selTier.value === 'hybrid') {
+        return {
+          kind: 'hybrid', label: 'Híbrido (L1–L2 Flash / L3–L4 SD)', flashCapBytes,
+          sdCapBytes: sdMb * MB, sdBackend, levels: l => (l <= 2 ? 'flash' : 'sd')
+        };
+      }
+      return { kind, label: MEDIA[kind].name, flashCapBytes: 0, sdCapBytes: sdMb * MB, sdBackend, levels: () => 'sd' };
+    }
+
+    function fetchLatencyMs(flashBytes, sdBytes, sdBackend, nFlashBlocks, nSdBlocks) {
+      const sd = MEDIA[sdBackend || 'sdmmc'];
+      return (flashBytes / MEDIA.flash.seqBps) * 1000 + nFlashBlocks * MEDIA.flash.reqMs +
+             (sdBytes / sd.seqBps) * 1000 + nSdBlocks * sd.reqMs;
+    }
+
+    function memBankConfig() {
+      const k = parseInt(selK.value, 10);
+      const p = parseInt(rangeLevels.value, 10);
+      const bits = parseFloat(selQuantBank.value);
+      const r = [0, parseInt(rangeR1.value, 10), parseInt(rangeR2.value, 10),
+                 parseInt(rangeR3.value, 10), parseInt(rangeR4.value, 10)];
+      for (let l = p + 1; l <= 4; l++) r[l] = 0;
+      return { k, p, bits, r };
+    }
+
+    function bankSizes(c0, cfg) {
+      const r = cfg.r, k = cfg.k;
+      let bankParams = 0, fetchParams = 0;
+      const blocks = [];
+      for (let l = 1; l <= cfg.p; l++) {
+        const perBlock = c0 * r[l];
+        const numBlocks = Math.pow(k, l);
+        bankParams += perBlock * numBlocks;
+        fetchParams += perBlock;
+        blocks.push({ level: l, r: r[l], perBlock, numBlocks });
+      }
+      return { bankParams, fetchParams, blocks };
+    }
+
+    // ===== Métricas de capacidade (N · CO · I_doc) =====
+    // Referências externas: arquiteturas públicas conhecidas (usadas só como escala).
+    const REF_MODELS = [
+      { name: 'GPT-2 124M',    N: 124e6,  L: 12, d: 768,  dff: 3072,  ctx: 1024 },
+      { name: 'TinyLlama 1.1B', N: 1.10e9, L: 22, d: 2048, dff: 5632,  ctx: 2048 },
+      { name: 'Llama-3-8B',    N: 8.03e9, L: 32, d: 4096, dff: 14336, ctx: 8192 }
+    ];
+
+    const fmtCount = v => {
+      if (v >= 1e9) return `${(v / 1e9).toFixed(2)} B`;
+      if (v >= 1e6) return `${(v / 1e6).toFixed(2)} M`;
+      if (v >= 1e3) return `${(v / 1e3).toFixed(1)} k`;
+      return v.toFixed(0);
+    };
+    // FLOPs têm sufixo próprio (BF leria como bfloat16)
+    const fmtFlops = v => {
+      if (v >= 1e12) return `${(v / 1e12).toFixed(2)} TFLOP`;
+      if (v >= 1e9) return `${(v / 1e9).toFixed(2)} GFLOP`;
+      if (v >= 1e6) return `${(v / 1e6).toFixed(2)} MFLOP`;
+      if (v >= 1e3) return `${(v / 1e3).toFixed(1)} kFLOP`;
+      return `${v.toFixed(0)} FLOP`;
+    };
+    const fmtDelta = pct => {
+      const r = pct.toFixed(0);
+      if (r === '0' || r === '-0') return '±0%';
+      return `${r > 0 ? '+' : ''}${r}%`;
+    };
+
+    function updateMetrics(o) {
+      const ffnFactor = chkSwiGlu.checked ? 3 : 2;
+      const nReal = o.nReal;
+      const nNoEmb = Math.max(nReal - o.emb, 0);
+      const gqaRatio = o.kv / o.q;
+      const nEq = o.L * (4 * o.d * o.d * gqaRatio + ffnFactor * o.d * o.dffn) + o.vocab * o.d;
+      const co = 2 * nReal + 4 * o.L * o.d * o.ctx;
+      const idoc = o.L * o.d * Math.sqrt(o.dffn) * Math.log2(o.ctx);
+      const coDoc = co * o.ctx;   // documento inteiro = ctx tokens
+
+      statN.textContent = fmtCount(nReal);
+      statNnoEmb.textContent = `${fmtCount(nNoEmb)} sem embedding`;
+      statCO.textContent = fmtFlops(co);
+      statCOdoc.textContent = `${fmtFlops(coDoc)} / doc`;
+      statIDoc.textContent = fmtCount(idoc);
+      statIDocVs.textContent = idoc > 0 ? `×${(idoc / REF_MODELS[0].idoc).toFixed(2)} vs GPT-2` : '—';
+
+      const pct = n => nReal > 0 ? (100 * n / nReal).toFixed(0) : '0';
+      mAttn.textContent = `${fmtCount(o.attn)} (${pct(o.attn)}%)`;
+      mFfn.textContent = `${fmtCount(o.ffn)} (${pct(o.ffn)}%)`;
+      mEmb.textContent = `${fmtCount(o.emb)} (${pct(o.emb)}%)`;
+
+      const delta = nReal > 0 ? (100 * (nEq / nReal - 1)) : 0;
+      mNeq.textContent = `${fmtCount(nEq)} (${fmtDelta(delta)})`;
+
+      // por que diverge: GQA e convenção da FFN
+      const attnEq = 4 * o.d * o.d * gqaRatio;
+      const attnReal = 2 * o.d * o.d * (1 + gqaRatio);
+      const gqaMsg = o.kv < o.q
+        ? `GQA ${o.q}Q/${o.kv}KV: 4·d²·(KV/Q) = ${fmtCount(attnEq)}/camada, mas o real é 2·d²·(1+KV/Q) = ${fmtCount(attnReal)} — K e V encolhem, Q e O não.`
+        : `MHA ${o.q}Q/${o.kv}KV: 4·d²·(KV/Q) = 2·d²·(1+KV/Q) = ${fmtCount(attnReal)}/camada, exato.`;
+      const ffnMsg = ffnFactor === 3
+        ? `FFN contada como SwiGLU (3·d·d_ffn = ${fmtCount(3 * o.d * o.dffn * o.L)}); o slider d_ffn=${o.dffn} já é o equivalente de 2 matrizes, então isso acrescenta 50%.`
+        : `FFN contada como 2·d·d_ffn = ${fmtCount(2 * o.d * o.dffn * o.L)}, a mesma convenção do simulador.`;
+      mNote.textContent = `${gqaMsg} ${ffnMsg}`;
+
+      const rows = [
+        { name: 'este modelo (âncora)', N: nReal, co, idoc, me: true },
+        ...REF_MODELS.map(r => ({ name: r.name, N: r.N, co: 2 * r.N + 4 * r.L * r.d * r.ctx,
+          idoc: r.L * r.d * Math.sqrt(r.dff) * Math.log2(r.ctx) }))
+      ];
+      metricsTable.innerHTML = rows.map(r => {
+        const cls = r.me ? 'text-cyan-300' : 'text-slate-400';
+        return `<tr class="${r.me ? 'border-t border-slate-700' : ''}">` +
+          `<td class="text-left ${cls} py-0.5">${r.name}</td>` +
+          `<td class="text-right ${cls}">${fmtCount(r.N)}</td>` +
+          `<td class="text-right ${cls}">${fmtFlops(r.co)}</td>` +
+          `<td class="text-right ${cls}">${fmtCount(r.idoc)}</td>` +
+          `<td class="text-right ${r.me ? 'text-cyan-400 font-bold' : 'text-slate-500'}">` +
+          `${idoc > 0 ? '×' + (r.idoc / idoc).toFixed(2) : '—'}</td></tr>`;
+      }).join('');
+    }
+    REF_MODELS.forEach(r => { r.idoc = r.L * r.d * Math.sqrt(r.dff) * Math.log2(r.ctx); });
+
+    function calculate() {      const vocab = parseInt(rangeVocab.value, 10);
+      const dModel = parseInt(rangeDModel.value, 10);
+      const pleDim = parseInt(rangePleDim.value, 10);
+      const layers = parseInt(rangeLayers.value, 10);
+      const dFfn = parseInt(rangeDFfn.value, 10);
+      const qHeads = parseInt(rangeQHeads.value, 10);
+      const kvHeads = Math.min(parseInt(rangeKvHeads.value, 10), qHeads);
+      rangeKvHeads.value = kvHeads;
+      const ctx = parseInt(rangeCtx.value, 10);
+
+      const bitsPle = parseFloat(selQuantPle.value);
+      const bitsCore = parseFloat(selQuantCore.value);
+      const bytesKv = parseInt(selQuantKv.value, 10) / 8; // 1 byte p/ int8, 2 bytes p/ fp16
+
+      // Atualiza textos dos sliders
+      valVocab.textContent = `${vocab} tokens`;
+      valDModel.textContent = `${dModel}`;
+      valPleDim.textContent = `${pleDim}`;
+      valLayers.textContent = `${layers}`;
+      valDFfn.textContent = `${dFfn}`;
+      valHeads.textContent = `${qHeads} Q / ${kvHeads} KV`;
+      valCtx.textContent = `${ctx} tokens`;
+
+      // 1. Tabela PLE (Armazenada na Flash externa como tabela de busca por camada)
+      // Cada camada recebe uma linha da tabela de tamanho pleDim para cada token
+      const pleParams = chkEnablePle.checked ? vocab * pleDim * layers : 0;
+      const pleBytes = pleParams * (bitsPle / 8);
+      const pleMb = pleBytes / (1024 * 1024);
+
+      // 2. Núcleo Denso Ativo do Transformer (Alocado na PSRAM)
+      // Cada camada possui:
+      // - Atenção: Q_proj (d_model * d_model), K_proj (d_model * head_dim * kvHeads), V_proj, Out_proj (d_model * d_model)
+      const headDim = dModel / qHeads;
+      const qProjParams = dModel * dModel;
+      const kProjParams = dModel * (headDim * kvHeads);
+      const vProjParams = dModel * (headDim * kvHeads);
+      const outProjParams = dModel * dModel;
+      const attnParamsPerLayer = qProjParams + kProjParams + vProjParams + outProjParams;
+
+      // - Feed Forward Network (SwiGLU ou Gate/Up/Down ou MLP clássico de 2 matrizes)
+      // Usando modelo padrão 2 matrizes (Up e Down): dModel * dFfn + dFfn * dModel
+      const ffnParamsPerLayer = 2 * (dModel * dFfn);
+
+      // - PLE Projections por camada (mapeando pleDim para dModel): pleDim * dModel
+      const pleProjPerLayer = chkEnablePle.checked ? pleDim * dModel : 0;
+
+      // - Normalizações (RMSNorm): 2 por camada de tamanho dModel (desprezível em params)
+      const normsPerLayer = 2 * dModel;
+
+      const coreParamsPerLayer = attnParamsPerLayer + ffnParamsPerLayer + pleProjPerLayer + normsPerLayer;
+      const totalCoreParams = coreParamsPerLayer * layers;
+      const coreBytes = totalCoreParams * (bitsCore / 8);
+      const coreMb = coreBytes / (1024 * 1024);
+
+      // 3. Cabeçote de Saída (Output Head na PSRAM)
+      // Projeção final: dModel -> Vocab. Geralmente mantida em 8-bit para preservar logits
+      const headParams = dModel * vocab;
+      const headBytes = headParams * 1.0; // 8-bit int
+      const headMb = headBytes / (1024 * 1024);
+
+      // 4. KV Cache dinâmico (PSRAM)
+      // 2 tensores (Key e Value) * Layers * kvHeads * headDim * seqLen * precisão
+      const kvElements = 2 * layers * kvHeads * headDim * ctx;
+      const kvBytes = kvElements * bytesKv;
+      const kvMb = kvBytes / (1024 * 1024);
+
+      // 5. Banco de memórias hierárquico (FFN-Mem): c0 = 3·L·d (três matrizes SwiGLU)
+      const bankCfg = memBankConfig();
+      const c0 = 3 * layers * dModel;
+      const bank = bankSizes(c0, bankCfg);
+      const bankBytes = bank.bankParams * (bankCfg.bits / 8);
+      const bankMb = bankBytes / (1024 * 1024);
+      const fetchBytes = bank.fetchParams * (bankCfg.bits / 8);
+      const fetchMb = fetchBytes / (1024 * 1024);
+
+      // 5b. Distribuição do banco entre Flash interna e microSD
+      const store = storageSpec();
+      let flashBankBytes = 0, sdBanksBytes = 0;
+      let fetchFlashBytes = 0, fetchSdBytes = 0;
+      let nFlashBlocks = 0, nSdBlocks = 0;
+      const blocks = bank.blocks.map(b => {
+        const perBlockBytes = b.perBlock * (bankCfg.bits / 8);
+        const media = store.levels(b.level);
+        const levelBytes = perBlockBytes * b.numBlocks;
+        if (media === 'flash') {
+          flashBankBytes += levelBytes; fetchFlashBytes += perBlockBytes; nFlashBlocks++;
+        } else {
+          sdBanksBytes += levelBytes; fetchSdBytes += perBlockBytes; nSdBlocks++;
+        }
+        return { ...b, media, perBlockBytes };
+      });
+      const flashBankMb = flashBankBytes / MB;
+      const sdBankMb = sdBanksBytes / MB;
+      paintBankSliders(nSdBlocks > 0);
+
+      // Totais
+      const scratchMb = chkAnchorScratch.checked ? 1.0 : 0.0;
+      const totalParams = pleParams + totalCoreParams + headParams + bank.bankParams;
+      const totalFlashUsedMb = pleMb + flashBankMb + FLASH_RESERVED_MB;
+      const totalPsramUsedMb = coreMb + headMb + kvMb + fetchMb + scratchMb;
+
+      // Tráfego e latência (calibrados com medições reais do ESP32-S3)
+      const trafficBytes = coreBytes + headBytes + fetchBytes + kvBytes * 0.5;
+      const toksPerSec = PSRAM_BW_BPS / Math.max(trafficBytes, 1);
+      const fetchMs = fetchLatencyMs(fetchFlashBytes, fetchSdBytes, store.sdBackend, nFlashBlocks, nSdBlocks);
+
+      // Atualiza Displays
+      statTotalParams.textContent = `${(totalParams / 1e6).toFixed(1)}M`;
+      statPleParams.textContent = `${(pleParams / 1e6).toFixed(1)}M`;
+      statCoreParams.textContent = `${((totalCoreParams + headParams) / 1e6).toFixed(1)}M`;
+
+      updateMetrics({
+        vocab, d: dModel, L: layers, dffn: dFfn, q: qHeads, kv: kvHeads, ctx,
+        attn: attnParamsPerLayer * layers,
+        ffn: ffnParamsPerLayer * layers,
+        emb: headParams,
+        nReal: totalCoreParams + headParams
+      });
+
+      statFlashUsage.textContent = `${totalFlashUsedMb.toFixed(2)} MB / 32 MB`;
+      statPsramUsage.textContent = `${totalPsramUsedMb.toFixed(2)} MB / 16 MB`;
+
+      detailPleMb.textContent = `${pleMb.toFixed(2)} MB`;
+      detailBankMb.textContent = `${flashBankMb.toFixed(2)} MB`;
+      detailSdMb.textContent = `${sdBankMb.toFixed(2)} MB`;
+      detailCoreMb.textContent = `${coreMb.toFixed(2)} MB`;
+      detailHeadMb.textContent = `${headMb.toFixed(2)} MB`;
+      detailKvMb.textContent = `${kvMb.toFixed(2)} MB (${(kvBytes / 1024).toFixed(0)} KB)`;
+      detailFetchMb.textContent = `${fetchMb.toFixed(2)} MB (${bank.blocks.length} níveis)`;
+
+      // Indicadores do banco
+      const anchorParams = totalCoreParams + headParams;
+      valKp.textContent = `k=${bankCfg.k} · p=${bankCfg.p}`;
+      valBankBits.textContent = `${bankCfg.bits} bits`;
+      const rList = bankCfg.r.slice(1, 5);
+      valR.textContent = `(${rList.join(', ')})`;
+      valR1.textContent = rList[0]; valR2.textContent = rList[1];
+      valR3.textContent = rList[2]; valR4.textContent = rList[3];
+      valStorage.textContent = store.label;
+
+      statBankParams.textContent = `${(bank.bankParams / 1e6).toFixed(1)}M`;
+      statBankMb.textContent = `${bankMb.toFixed(2)} MB @ ${bankCfg.bits}-bit`;
+      statFetchParams.textContent = `${(bank.fetchParams / 1e6).toFixed(2)}M`;
+      statFetchMb.textContent = `${fetchMb.toFixed(3)} MB`;
+
+      const blockTags = blocks.map(b =>
+        `L${b.level}:${(b.perBlock / 1e3).toFixed(0)}K→${b.media === 'flash' ? 'FL' : 'SD'}`).join(' ');
+      statMedia.textContent = `Flash ${flashBankMb.toFixed(1)}MB · SD ${sdBankMb.toFixed(2)}MB`;
+      statMedia.title = blockTags;
+
+      statFetchRatio.textContent = anchorParams > 0
+        ? `${(100 * bank.fetchParams / anchorParams).toFixed(1)}% (alvo ~10%)` : '—';
+      statBankRatio.textContent = `banco/fetch ${bank.fetchParams > 0 ? (bank.bankParams / bank.fetchParams).toFixed(0) : 0}x · ${blockTags}`;
+      statTraffic.textContent = `${(trafficBytes / MB).toFixed(2)} MB / token`;
+      statFetchLatency.textContent = `${fetchMs.toFixed(1)} ms (${Math.round(fetchBytes / 1024)} KB)`;
+      statToks.textContent = `${toksPerSec.toFixed(1)} tok/s`;
+
+      const fitsPsram = totalPsramUsedMb <= PSRAM_TOTAL_MB - PSRAM_RESERVED_MB;
+      const fitsFlash = totalFlashUsedMb <= FLASH_TOTAL_MB;
+      const fitsSd = sdBankMb <= store.sdCapBytes / MB;
+      if (fitsPsram && fitsFlash && fitsSd) {
+        badgeBank.textContent = 'CABE NO N32R16V';
+        badgeBank.className = 'text-xs font-mono bg-emerald-950 text-emerald-300 border border-emerald-700 px-2 py-0.5 rounded';
+      } else {
+        badgeBank.textContent = !fitsFlash ? 'FLASH ESTOURADA' : (!fitsSd ? 'CARTÃO SD ESTOURADO' : 'PSRAM ESTOURADA');
+        badgeBank.className = 'text-xs font-mono bg-rose-950 text-rose-300 border border-rose-700 px-2 py-0.5 rounded';
+      }
+
+      // Taxa de banda lida da flash por token (em bytes)
+      const bytesPerToken = layers * pleDim * (bitsPle / 8);
+      detailBandwidth.textContent = chkEnablePle.checked
+        ? `~${bytesPerToken.toFixed(0)} Bytes / token`
+        : `~${bytesPerToken.toFixed(0)} B / token (bloco de memória, 1x por documento)`;
+
+      // Atualização das Barras Graduadas (Escala normalizada para o limite máximo da placa N32R16V)
+      const flashPct = Math.min((totalFlashUsedMb / 32) * 100, 100);
+      const psramPct = Math.min((totalPsramUsedMb / 16) * 100, 100);
+
+      barFlash.style.width = `${flashPct}%`;
+      barPsram.style.width = `${psramPct}%`;
+
+      // Código de cores fixo por mídia: Flash = verde · PSRAM = roxo · microSD = amarelo.
+      // Vermelho fica reservado exclusivamente para overflow (não cabe na placa).
+      if (totalFlashUsedMb > 32) {
+        barFlash.className = "h-full bg-red-500/60 border-r-2 border-red-400 transition-all duration-300";
+        statFlashUsage.className = "font-mono font-bold text-rose-400";
+      } else {
+        barFlash.className = "h-full bg-emerald-500/50 border-r-2 border-emerald-400 transition-all duration-300";
+        statFlashUsage.className = flashPct > 90
+          ? "font-mono font-bold text-emerald-200 drop-shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+          : "font-mono font-bold text-emerald-300";
+      }
+
+      if (totalPsramUsedMb > 16) {
+        barPsram.className = "h-full bg-red-500/60 border-r-2 border-red-400 transition-all duration-300";
+        statPsramUsage.className = "font-mono font-bold text-rose-400";
+      } else {
+        barPsram.className = "h-full bg-violet-500/50 border-r-2 border-violet-400 transition-all duration-300";
+        statPsramUsage.className = psramPct > 90
+          ? "font-mono font-bold text-violet-200 drop-shadow-[0_0_6px_rgba(167,139,250,0.9)]"
+          : "font-mono font-bold text-violet-300";
+      }
+
+      // Eixo microSD (uso em relação ao tamanho de cartão selecionado)
+      const sdCapMb = store.sdCapBytes / MB;
+      const sdUsedMb = sdBankMb;
+      const sdPct = sdCapMb > 0 ? (100 * sdUsedMb / sdCapMb) : 0;
+      const pt = (v, d) => v.toFixed(d).replace('.', ',');
+      const fmtGb = v => {
+        const g = v / 1024;
+        if (g < 1) return `${pt(v, 1)} MB`;
+        return `${pt(g, g < 100 ? 1 : 0)} GB`;
+      };
+      if (sdCapMb > 0) {
+        lblSdCard.textContent = `(${fmtGb(sdCapMb)})`;
+        statSdUsage.textContent = `${pt(sdUsedMb, 2)} MB / ${fmtGb(sdCapMb)}`;
+        statSdPct.textContent = sdPct > 0 && sdPct < 0.01 ? `${pt(sdPct, 4)} %` : `${pt(sdPct, 2)} %`;
+        statSdFree.textContent = sdUsedMb <= sdCapMb
+          ? `${fmtGb(sdCapMb - sdUsedMb)} livres`
+          : `${pt(sdUsedMb - sdCapMb, 1)} MB faltando`;
+        barSd.style.width = `${Math.min(Math.max(sdPct, sdUsedMb > 0 ? 0.6 : 0), 100)}%`;
+        const mult = sdUsedMb > 0 ? Math.floor(sdCapMb / sdUsedMb) : 0;
+        sdNote.textContent = sdUsedMb > sdCapMb
+          ? 'O banco não cabe neste cartão — escolha um cartão maior ou reduza r_l.'
+          : (mult >= 2
+            ? `Sobra ${fmtGb(sdCapMb - sdUsedMb)}: cabe um banco ${mult}× maior, mas o ganho satura (Fig. 3d do paper).`
+            : `Sobra ${fmtGb(sdCapMb - sdUsedMb)} — o cartão está no limite; o próximo aumento de r_l não cabe.`);
+        if (sdUsedMb > sdCapMb) {
+          barSd.className = 'h-full bg-red-500/60 border-r-2 border-red-400 transition-all duration-300';
+          statSdPct.className = 'text-rose-400 font-semibold';
+          statSdUsage.className = 'font-mono font-bold text-rose-400';
+        } else if (sdPct > 80) {
+          barSd.className = 'h-full bg-amber-400/70 border-r-2 border-amber-300 transition-all duration-300';
+          statSdPct.className = 'text-amber-200 font-semibold drop-shadow-[0_0_6px_rgba(251,191,36,0.85)]';
+          statSdUsage.className = 'font-mono font-bold text-amber-200';
+        } else {
+          barSd.className = 'h-full bg-amber-400/60 border-r-2 border-amber-300 transition-all duration-300';
+          statSdPct.className = 'text-amber-300 font-semibold';
+          statSdUsage.className = 'font-mono font-bold text-amber-300';
+        }
+      } else {
+        lblSdCard.textContent = '(backend: flash interna)';
+        statSdUsage.textContent = '0,00 MB — não utilizado';
+        statSdPct.textContent = '0 %';
+        statSdFree.textContent = `${fmtGb(sdCapMb || parseInt(selSdSize.value, 10))} livres`;
+        barSd.style.width = '0%';
+        barSd.className = 'h-full bg-slate-700/30 transition-all duration-300';
+        statSdPct.className = 'text-slate-500 font-semibold';
+        statSdUsage.className = 'font-mono font-bold text-slate-500';
+        sdNote.textContent = 'Backend em flash interna: o cartão está ocioso. Troque para microSD/híbrido para usar esta barra.';
+      }
+
+      // Diagnóstico Placa Convencional (Flash 16MB, PSRAM 8MB)
+      const fitsLegacyFlash = totalFlashUsedMb <= 16.0;
+      const fitsLegacyPsram = totalPsramUsedMb <= 8.0;
+
+      if (fitsLegacyFlash && fitsLegacyPsram) {
+        badgeStatusLegacy.textContent = "COMPATÍVEL";
+        badgeStatusLegacy.className = "font-mono text-[11px] px-2.5 py-1 rounded-md font-bold bg-emerald-950 text-emerald-400 border border-emerald-800";
+        cardStatusLegacy.className = "flex items-center justify-between p-3 rounded-xl border border-emerald-800/40 bg-slate-950/60 text-xs";
+        descStatusLegacy.textContent = "Opera sem estouro na placa N16R8.";
+      } else {
+        let msg = [];
+        if (!fitsLegacyFlash) msg.push(`Flash excedida (+${(totalFlashUsedMb - 16).toFixed(1)}MB)`);
+        if (!fitsLegacyPsram) msg.push(`PSRAM excedida (+${(totalPsramUsedMb - 8).toFixed(1)}MB)`);
+        badgeStatusLegacy.textContent = "INCOMPATÍVEL";
+        badgeStatusLegacy.className = "font-mono text-[11px] px-2.5 py-1 rounded-md font-bold bg-rose-950 text-rose-400 border border-rose-800";
+        cardStatusLegacy.className = "flex items-center justify-between p-3 rounded-xl border border-rose-900/40 bg-slate-950/60 text-xs";
+        descStatusLegacy.textContent = msg.join(" | ");
+      }
+
+      // Diagnóstico ESP32-S3-WROOM-2-N32R16V (Flash 32MB, PSRAM 16MB)
+      const fitsN32Flash = totalFlashUsedMb <= 32.0;
+      const fitsN32Psram = totalPsramUsedMb <= 16.0;
+
+      if (fitsN32Flash && fitsN32Psram) {
+        const headroomFlash = (32.0 - totalFlashUsedMb).toFixed(1);
+        const headroomPsram = (16.0 - totalPsramUsedMb).toFixed(1);
+        badgeStatusN32.textContent = "SUPORTADO (OK)";
+        badgeStatusN32.className = "font-mono text-[11px] px-2.5 py-1 rounded-md font-bold bg-emerald-950 text-emerald-300 border border-emerald-700";
+        cardStatusN32.className = "flex items-center justify-between p-3 rounded-xl border border-emerald-700/50 bg-emerald-950/10 text-xs";
+        descStatusN32.textContent = `Folga: ${headroomFlash}MB Flash livre / ${headroomPsram}MB PSRAM livre.`;
+      } else {
+        let msgN32 = [];
+        if (!fitsN32Flash) msgN32.push(`Flash estourou (+${(totalFlashUsedMb - 32).toFixed(1)}MB)`);
+        if (!fitsN32Psram) msgN32.push(`PSRAM estourou (+${(totalPsramUsedMb - 16).toFixed(1)}MB)`);
+        badgeStatusN32.textContent = "ESTOURO DE TETO";
+        badgeStatusN32.className = "font-mono text-[11px] px-2.5 py-1 rounded-md font-bold bg-rose-950 text-rose-300 border border-rose-700";
+        cardStatusN32.className = "flex items-center justify-between p-3 rounded-xl border border-rose-800 bg-rose-950/20 text-xs";
+        descStatusN32.textContent = msgN32.join(" | ");
+      }
+    }
+
+    // Ouvintes de Eventos
+    const inputs = [
+      rangeVocab, rangeDModel, rangePleDim, rangeLayers, rangeDFfn,
+      rangeQHeads, rangeKvHeads, rangeCtx,
+      selQuantPle, selQuantCore, selQuantKv,
+      selK, rangeLevels, selQuantBank, rangeR1, rangeR2, rangeR3, rangeR4,
+      selStorage, selSdSize, selTier,
+      chkEnablePle, chkAnchorScratch, chkSwiGlu
+    ];
+    inputs.forEach(el => {
+      el.addEventListener('input', calculate);
+      el.addEventListener('change', calculate);
+      if (el.type === 'range') el.addEventListener('input', () => paintSlider(el));
+    });
+    paintAllSliders();
+    paintSelects();
+
+    // Preset Padrão TinyLex-PT
+    btnResetDefault.addEventListener('click', () => {
+      rangeVocab.value = 4096;
+      rangeDModel.value = 256;
+      rangePleDim.value = 128;
+      rangeLayers.value = 8;
+      rangeDFfn.value = 512;
+      rangeQHeads.value = 8;
+      rangeKvHeads.value = 2;
+      rangeCtx.value = 128;
+      selQuantPle.value = "4";
+      selQuantCore.value = "4";
+      selQuantKv.value = "8";
+      chkEnablePle.checked = true;
+      selStorage.value = "flash";
+      selTier.value = "flat";
+      rangeLevels.value = 2;
+      rangeR1.value = 0; rangeR2.value = 0; rangeR3.value = 0; rangeR4.value = 0;
+      calculate();
+    });
+
+    // Preset de Referência esp32-ai (slvDev 28.9M)
+    btnSlvDevPreset.addEventListener('click', () => {
+      rangeVocab.value = 32768;
+      rangeDModel.value = 96;
+      rangePleDim.value = 128;
+      rangeLayers.value = 6;
+      rangeDFfn.value = 256;
+      rangeQHeads.value = 4;
+      rangeKvHeads.value = 4;
+      rangeCtx.value = 64;
+      selQuantPle.value = "4";
+      selQuantCore.value = "4";
+      selQuantKv.value = "8";
+      chkEnablePle.checked = true;
+      selStorage.value = "flash";
+      selTier.value = "flat";
+      selK.value = "16";
+      rangeLevels.value = 1;
+      rangeR1.value = 0; rangeR2.value = 0; rangeR3.value = 0; rangeR4.value = 0;
+      calculate();
+    });
+
+    // Preset Hier-Mem: âncora TinyLex-PT (d=384,L=12,V=4096) + banco ICLR 2026 (cabe no N32R16V)
+    btnHierMemPreset.addEventListener('click', () => {
+      rangeVocab.value = 4096;
+      rangeDModel.value = 384;
+      rangePleDim.value = 32;
+      rangeLayers.value = 12;
+      rangeDFfn.value = 768;
+      rangeQHeads.value = 8;
+      rangeKvHeads.value = 2;
+      rangeCtx.value = 128;
+      selQuantPle.value = "4";
+      selQuantCore.value = "4";
+      selQuantKv.value = "8";
+      chkEnablePle.checked = false;
+      selStorage.value = "flash";
+      selTier.value = "flat";
+      selK.value = "16";
+      rangeLevels.value = 2;
+      rangeR1.value = 70;
+      rangeR2.value = 12;
+      rangeR3.value = 0;
+      rangeR4.value = 0;
+      calculate();
+    });
+
+    // ===== Varredura automática: maior âncora viável =====
+    function makeStore(kind, sdMb) {
+      const flashCapBytes = Math.max(0, FLASH_TOTAL_MB - FLASH_RESERVED_MB) * MB;
+      const sdCapBytes = sdMb * MB;
+      if (kind === 'flash') return { kind, label: 'Flash interna', flashCapBytes, sdCapBytes: 0, sdBackend: 'sdmmc', levels: () => 'flash' };
+      if (kind === 'hybrid') return { kind, label: 'Híbrido L1–L2 Flash / L3–L4 SD', flashCapBytes, sdCapBytes, sdBackend: 'sdmmc', levels: l => (l <= 2 ? 'flash' : 'sd') };
+      return { kind, label: MEDIA[kind].name, flashCapBytes: 0, sdCapBytes, sdBackend: kind, levels: () => 'sd' };
+    }
+
+    function allocateLevels(c0, bpp, p, k, R, store) {
+      const unitBytes = l => c0 * bpp * Math.pow(k, l);
+      const cap = { flash: store.flashCapBytes, sd: store.sdCapBytes };
+      const r = [0, 0, 0, 0, 0];
+      let budget = R;
+      // Do nível mais profundo para o mais raso: enche a mídia respeitando o orçamento total de fetch
+      for (let l = p; l >= 1; l--) {
+        const media = store.levels(l);
+        const u = unitBytes(l), uMin = unitBytes(1);
+        let x;
+        if (l === 1) {
+          x = budget;
+        } else {
+          const denom = u - uMin;
+          const byCap = Math.floor(cap[media] / u);
+          const byBudget = denom > 0 ? Math.floor((cap[media] - uMin * budget) / denom) : budget;
+          x = Math.max(0, Math.min(budget, byCap, byBudget));
+        }
+        r[l] = x;
+        cap[media] -= u * x;
+        budget -= x;
+      }
+      let bankParams = 0, fetchParams = 0, flashBytes = 0, sdBytes = 0, fetchF = 0, fetchS = 0;
+      let nF = 0, nS = 0;
+      for (let l = 1; l <= p; l++) {
+        const perBlockBytes = c0 * r[l] * bpp;
+        const media = store.levels(l);
+        bankParams += c0 * r[l] * Math.pow(k, l);
+        fetchParams += c0 * r[l];
+        if (media === 'flash') { flashBytes += perBlockBytes * Math.pow(k, l); fetchF += perBlockBytes; nF++; }
+        else { sdBytes += perBlockBytes * Math.pow(k, l); fetchS += perBlockBytes; nS++; }
+      }
+      return { r, bankParams, fetchParams, flashBytes, sdBytes, fetchF, fetchS, nF, nS, capped: budget > 0 };
+    }
+
+    function analyzeCandidate(dModel, layers, vocab, qHeads, kvHeads, ctx, quantCore, quantBank, k, p, store) {
+      const headDim = dModel / qHeads;
+      const attn = dModel * dModel + 2 * (dModel * headDim * kvHeads) + dModel * dModel;
+      const dFfn = 2 * dModel;
+      const ffn = 2 * dModel * dFfn;
+      const corePerLayer = attn + ffn + 2 * dModel;
+      const coreParams = corePerLayer * layers;
+      const headParams = dModel * vocab;
+      const anchorParams = coreParams + headParams;
+      const coreBytes = coreParams * (quantCore / 8);
+      const headBytes = headParams * 1.0;
+      const kvBytes = 2 * layers * kvHeads * headDim * ctx * 1.0;
+
+      const c0 = 3 * layers * dModel;
+      const bpp = quantBank / 8;
+      const fetchTarget = 0.10 * anchorParams;
+      const R = Math.max(1, Math.round(fetchTarget / c0));
+      const al = allocateLevels(c0, bpp, p, k, R, store);
+
+      const fetchBytes = al.fetchParams * bpp;
+      const psram = (coreBytes + headBytes + kvBytes + fetchBytes) / MB + 1.0;
+      const flashMb = (al.flashBytes / MB) + (store.kind === 'flash' ? FLASH_RESERVED_MB : FLASH_RESERVED_MB);
+      const sdMb = al.sdBytes / MB;
+      const traffic = coreBytes + headBytes + fetchBytes + kvBytes * 0.5;
+      const lat = fetchLatencyMs(al.fetchF, al.fetchS, store.sdBackend, al.nF, al.nS);
+      return {
+        d: dModel, L: layers, V: vocab, p, r: al.r.slice(1, p + 1), kind: store.kind,
+        anchorParams, bankParams: al.bankParams, fetchParams: al.fetchParams,
+        psramMb: psram, flashMb, sdMb,
+        toks: PSRAM_BW_BPS / traffic, fetchMs: lat,
+        fits: psram <= PSRAM_TOTAL_MB - PSRAM_RESERVED_MB &&
+              flashMb <= FLASH_TOTAL_MB &&
+              sdMb <= store.sdCapBytes / MB + 1e-9
+      };
+    }
+
+    function runSweep() {
+      const quantCore = 4, quantBank = 4, qHeads = 8, kvHeads = 2, ctx = 128, k = 16;
+      const vocabSet = [4096, 8192, 16384];
+      const scenarios = [
+        { kind: 'flash', label: 'Flash interna (32 MB)', sdMb: 4096 },
+        { kind: 'sdmmc', label: 'microSD SDMMC 4-bit (4 GB)', sdMb: 4096 },
+        { kind: 'hybrid', label: 'Híbrido: L1–L2 Flash + L3–L4 SD (4 GB)', sdMb: 4096 }
+      ];
+      const result = [];
+      for (const sc of scenarios) {
+        const store = makeStore(sc.kind, sc.sdMb);
+        let best = null, pareto = [], bestToks = 0;
+        for (const d of [96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 448, 512]) {
+          for (let L = 4; L <= 20; L += 1) {
+            for (const V of vocabSet) {
+              // escolhe a profundidade que maximiza o banco mantendo fetch = 10% da âncora
+              let bestP = null;
+              for (const p of [2, 3, 4]) {
+                const cand = analyzeCandidate(d, L, V, qHeads, kvHeads, ctx, quantCore, quantBank, k, p, store);
+                if (!cand.fits) continue;
+                if (!bestP) { bestP = cand; continue; }
+                const better = cand.bankParams > bestP.bankParams * 1.02 ||
+                  (Math.abs(cand.bankParams - bestP.bankParams) <= bestP.bankParams * 0.02 && cand.p < bestP.p);
+                if (better && cand.fetchParams >= bestP.fetchParams * 0.98) bestP = cand;
+              }
+              if (!bestP) continue;
+              if (!best || bestP.anchorParams > best.anchorParams) best = bestP;
+              if (bestP.toks > bestToks) { bestToks = bestP.toks; pareto.push(bestP); }
+            }
+          }
+        }
+        pareto.sort((a, b) => a.anchorParams - b.anchorParams);
+        result.push({ scenario: sc.label, kind: sc.kind, best, pareto });
+      }
+
+      const fmt = (v, dg = 1) => v.toLocaleString('pt-BR', { maximumFractionDigits: dg });
+      const label = { flash: 'Flash interna', sdmmc: 'microSD 4 GB', hybrid: 'Híbrido 4 GB' };
+
+      let html = '<table class="w-full text-left"><thead><tr class="text-slate-400 border-b border-slate-700">' +
+        '<th class="py-1 pr-2">armazenamento</th><th class="pr-2">d×L×V</th><th class="pr-2">p / r</th>' +
+        '<th class="pr-2">âncora</th><th class="pr-2">banco</th><th class="pr-2">fetch</th>' +
+        '<th class="pr-2">Flash</th><th class="pr-2">SD</th><th class="pr-2">fetch ms</th><th>tok/s</th></tr></thead><tbody>';
+      for (const r of result) {
+        if (!r.best) { html += `<tr><td class="py-1 pr-2">${r.scenario}</td><td colspan="9" class="text-rose-400">nenhuma config viável</td></tr>`; continue; }
+        const b = r.best;
+        html += `<tr class="border-b border-slate-800/60"><td class="py-1 pr-2 text-fuchsia-300">${r.scenario}</td>` +
+          `<td class="pr-2">${b.d}×${b.L}×${b.V}</td><td class="pr-2">p${b.p} (${b.r.join(',')})</td>` +
+          `<td class="pr-2 text-emerald-300">${fmt(b.anchorParams / 1e6)}M</td>` +
+          `<td class="pr-2 text-fuchsia-300">${fmt(b.bankParams / 1e6)}M</td>` +
+          `<td class="pr-2 text-amber-300">${fmt(b.fetchParams / 1e6, 2)}M</td>` +
+          `<td class="pr-2">${fmt(b.flashMb, 1)}MB</td><td class="pr-2">${fmt(b.sdMb, 1)}MB</td>` +
+          `<td class="pr-2">${fmt(b.fetchMs)}</td><td class="text-cyan-300">${fmt(b.toks)}</td></tr>`;
+      }
+      html += '</tbody></table>';
+      sweepTable.innerHTML = html;
+      sweepJson.textContent = JSON.stringify({ result }, null, 1);
+
+      const flashBest = result[0].best, sdBest = result[1].best, hybBest = result[2].best;
+      autoSearchVerdict.textContent =
+        `Âncora máxima (limitada pela PSRAM, igual em todos os backends): ${fmt(flashBest.anchorParams / 1e6)}M ` +
+        `(d=${flashBest.d}, L=${flashBest.L}, V=${flashBest.V}). Bancos possíveis: ` +
+        `Flash interna ${fmt(flashBest.bankParams / 1e6)}M (${fmt(flashBest.fetchMs)} ms de fetch) · ` +
+        `microSD ${fmt(sdBest.bankParams / 1e6)}M (${fmt(sdBest.fetchMs)} ms) · ` +
+        `híbrido ${fmt(hybBest.bankParams / 1e6)}M (${fmt(hybBest.fetchMs)} ms).`;
+      return result;
+    }
+
+    btnAutoSearch.addEventListener('click', runSweep);
+
+    // Inicialização
+    calculate();
+  </script>
+</body>
+</html>

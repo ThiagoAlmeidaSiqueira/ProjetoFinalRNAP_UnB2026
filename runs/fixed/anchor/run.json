@@ -1,0 +1,29 @@
+{
+  "phase": "anchor",
+  "arm": "",
+  "ple_dim": 0,
+  "seed": 0,
+  "tokens": "238M",
+  "params": 15376480,
+  "batch": 8,
+  "accum": 8,
+  "lr": 0.005,
+  "warmup": 500,
+  "n_train_docs": 142499,
+  "n_val_docs": 7500,
+  "split_seed": 0,
+  "ple_flash_mb": 0.0,
+  "config": {
+    "vocab_size": 4096,
+    "d_model": 224,
+    "n_layers": 18,
+    "d_ff": 896,
+    "n_heads": 7,
+    "n_kv_heads": 7,
+    "ctx": 512,
+    "ple_dim": 0,
+    "rope_theta": 10000.0,
+    "rms_eps": 1e-05
+  },
+  "t": 1796385903.59
+}

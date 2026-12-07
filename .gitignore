@@ -1,0 +1,46 @@
+# Ambiente Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Corpus e checkpoints (grandes demais para o Git)
+data/dclm/raw/
+data/dclm/tokens.bin
+*.zip
+
+# Em runs/ só os resultados finais entram no repositório
+runs/*
+!runs/fixed/
+!runs/fixed/**
+runs/**/*.pt
+runs/**/*.bin
+!runs/fixed/export/model.bin
+
+# Perfis e caches locais
+.scholar_profile/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# PDFs de terceiros baixados para revisão de literatura
+iclr2026_pdfs/
+ICLR-2026-*.pdf
+
+# Artefatos de compilação LaTeX
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+# Logs de execução e versões antigas
+logs/
+apresentacao/backup/
+.vscode/
+
+# Sistema
+Thumbs.db
+desktop.ini

@@ -1,0 +1,55 @@
+{
+  "ppl": 27.46012694755788,
+  "params": 15376480,
+  "with_bank": true,
+  "split": "val",
+  "mean_nats": 3.3127350233283335,
+  "tokens": 438423,
+  "bpb": 1.4103700953675755,
+  "atomic_em": 0.0,
+  "atomic_fc": 0.00847457627118644,
+  "atomic_examples": [
+    {
+      "element": "Hydrogen",
+      "gold": 1,
+      "gen": "a massive amount of energy, and",
+      "pred": null,
+      "forced": 45
+    },
+    {
+      "element": "Helium",
+      "gold": 2,
+      "gen": "a massive amount of energy, and",
+      "pred": null,
+      "forced": 90
+    },
+    {
+      "element": "Lithium",
+      "gold": 3,
+      "gen": "otopes is a massive force",
+      "pred": null,
+      "forced": 45
+    },
+    {
+      "element": "Beryllium",
+      "gold": 4,
+      "gen": "a massive force in the atom",
+      "pred": null,
+      "forced": 45
+    },
+    {
+      "element": "Boron",
+      "gold": 5,
+      "gen": "a massive force in the atm",
+      "pred": null,
+      "forced": 90
+    },
+    {
+      "element": "Carbon",
+      "gold": 6,
+      "gen": "a massive amount of carbon.",
+      "pred": null,
+      "forced": 90
+    }
+  ]
+}

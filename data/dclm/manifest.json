@@ -1,0 +1,15 @@
+{
+  "ctx": 512,
+  "vocab_size": 4096,
+  "tokens": 238247649,
+  "docs": 149999,
+  "k": 16,
+  "levels": 3,
+  "embedder": "minilm",
+  "centroid_dim": 384,
+  "val_frac": 0.05,
+  "n_val_docs": 7500,
+  "n_train_docs": 142499,
+  "split_seed": 0,
+  "split": "permutacao semeada das linhas de docs.npy; tokenizer e arvore de retrieval foram ajustados no prefixo do stream (nao supervisionado) e nunca viram o conjunto de validacao como alvo de treino"
+}

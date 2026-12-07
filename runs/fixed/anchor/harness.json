@@ -1,0 +1,88 @@
+{
+  "tasks": {
+    "lambada_openai": {
+      "metric": "acc,none",
+      "value": 0.135,
+      "lm_eval_task": "lambada_openai"
+    },
+    "boolq": {
+      "metric": "acc,none",
+      "value": 0.35,
+      "lm_eval_task": "boolq"
+    },
+    "squad": {
+      "metric": "contains,none",
+      "value": 0.07,
+      "lm_eval_task": "squad_completion"
+    },
+    "winograd": {
+      "metric": "acc,none",
+      "value": 0.475,
+      "lm_eval_task": "xwinograd_en"
+    },
+    "winogrande": {
+      "metric": "acc,none",
+      "value": 0.465,
+      "lm_eval_task": "winogrande"
+    },
+    "hellaswag": {
+      "metric": "acc,none",
+      "value": 0.35,
+      "lm_eval_task": "hellaswag"
+    },
+    "arc_easy": {
+      "metric": "acc,none",
+      "value": 0.285,
+      "lm_eval_task": "arc_easy"
+    },
+    "arc_challenge": {
+      "metric": "acc,none",
+      "value": 0.22,
+      "lm_eval_task": "arc_challenge"
+    },
+    "triviaqa": {
+      "metric": "exact_match,remove_whitespace",
+      "value": 0.0,
+      "lm_eval_task": "triviaqa"
+    },
+    "nq_open": {
+      "metric": "exact_match,remove_whitespace",
+      "value": 0.0,
+      "lm_eval_task": "nq_open"
+    },
+    "piqa": {
+      "metric": "acc,none",
+      "value": 0.575,
+      "lm_eval_task": "piqa"
+    },
+    "openbookqa": {
+      "metric": "acc,none",
+      "value": 0.105,
+      "lm_eval_task": "openbookqa"
+    }
+  },
+  "avg_ck": 29.9,
+  "avg_sk": 21.928571428571427,
+  "n_tasks": {
+    "ck": 5,
+    "sk": 7
+  },
+  "n_expected": {
+    "ck": 6,
+    "sk": 7
+  },
+  "group_complete": {
+    "ck": false,
+    "sk": true
+  },
+  "substitutions": {
+    "squad": "squad_completion",
+    "winograd": "xwinograd_en"
+  },
+  "limit": 200.0,
+  "num_fewshot": null,
+  "params": 15376480,
+  "with_bank": false,
+  "fetch_calls": 0,
+  "ple_dim": 0
+}

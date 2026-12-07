@@ -1,0 +1,25 @@
+{
+  "k": 16,
+  "levels": 3,
+  "r": [
+    106,
+    26,
+    7,
+    0
+  ],
+  "bank_params": 447842304,
+  "fetch_params": 1681344,
+  "updates": 38226,
+  "block_update_events": 38226,
+  "updates_by_level": [
+    10904,
+    13557,
+    13765
+  ],
+  "unique_blocks_touched": 3584,
+  "unique_blocks_touched_by_level": [
+    16,
+    256,
+    3312
+  ]
+}

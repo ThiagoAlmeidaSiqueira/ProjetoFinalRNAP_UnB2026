@@ -1,0 +1,88 @@
+{
+  "format": "hier-mem-card/v1",
+  "created": "2026-12-04T16:27:58",
+  "anchor": {
+    "source_ckpt": "runs/fixed/mem/final.pt",
+    "source_ckpt_sha256": "9e410cd6f8f66ed7b0a586e2293301e45ddb9d6177c260f3a15f5505c9c326b4",
+    "fingerprint_file": "model.bin",
+    "fingerprint_sha256": "06f66bc30fb92898d330bc517d62c9a2071b95258ee0eed5511260a48625bce1",
+    "params": 15380288,
+    "c0": 12096,
+    "d_model": 224,
+    "n_layers": 18,
+    "ple_dim": 0,
+    "frozen": false
+  },
+  "tokenizer_sha256": "a9b6ab8d9d62e6e71a4ede7d75a28b94a8febd6e1c0786a2ee0cec33621893a2",
+  "tokenizer_path": "data/dclm/tokenizer/tokenizer.model",
+  "embedder": "minilm",
+  "tree": {
+    "k": 16,
+    "levels": 3,
+    "centroids": {
+      "l1": {
+        "centroids": 16,
+        "dim": 384,
+        "bytes": 12288
+      },
+      "l2": {
+        "centroids": 256,
+        "dim": 384,
+        "bytes": 196608
+      },
+      "l3": {
+        "centroids": 4096,
+        "dim": 384,
+        "bytes": 3145728
+      }
+    },
+    "bytes": 3354624
+  },
+  "bank": {
+    "k": 16,
+    "levels": 3,
+    "r": [
+      106,
+      26,
+      7
+    ],
+    "quant": "int4 grupo-64 + escalas fp16",
+    "blocks": {
+      "l1": {
+        "blocks": 16,
+        "row_params": 1282176,
+        "r": 106,
+        "params": 20514816,
+        "row_nibbles": 641088,
+        "row_scales": 20034
+      },
+      "l2": {
+        "blocks": 256,
+        "row_params": 314496,
+        "r": 26,
+        "params": 80510976,
+        "row_nibbles": 157248,
+        "row_scales": 4914
+      },
+      "l3": {
+        "blocks": 4096,
+        "row_params": 84672,
+        "r": 7,
+        "params": 346816512,
+        "row_nibbles": 42336,
+        "row_scales": 1323
+      }
+    },
+    "params": 447842304,
+    "bytes": 237916224
+  },
+  "totals": {
+    "bytes": 241270848,
+    "MiB": 230.09
+  },
+  "contract": [
+    "o firmware recusa o cartão se anchor.fingerprint_sha256 != SHA-256 do model.bin gravado na flash",
+    "o firmware recusa o cartão se tokenizer_sha256 != hash do tokenizer da flash",
+    "centróides são lidos por nível (k registros de 384 fp16) sob demanda — não vão p/ PSRAM"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "ctx": 512,
+  "vocab_size": 4096,
+  "tokens": 238247649,
+  "docs": 149999,
+  "k": 16,
+  "levels": 3,
+  "embedder": "minilm",
+  "centroid_dim": 384
+}

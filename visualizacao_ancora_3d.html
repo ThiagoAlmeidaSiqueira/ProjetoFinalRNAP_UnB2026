@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Âncora em 3D — 15,4M parâmetros</title>
+<style>
+  :root {
+    --ink: #1f2933; --muted: #5f6b7a; --line: #d7dde5; --paper: #f7f9fb;
+    --attn: #2f5d8a; --ffn: #b5544f; --norm: #8a8f98; --embed: #1f7a5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--ink); background: var(--paper);
+    display: flex; flex-direction: column;
+  }
+  header {
+    padding: 14px 20px 10px; border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline;
+    background: linear-gradient(#fff, #f2f5f9);
+  }
+  h1 { font-size: 1.05rem; margin: 0; font-weight: 650; letter-spacing: .01em; }
+  header .sub { color: var(--muted); font-size: .82rem; }
+  #wrap { position: relative; flex: 1; min-height: 320px; overflow: hidden; }
+  canvas { display: block; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #tip {
+    position: absolute; pointer-events: none; opacity: 0; transform: translate(-50%, -100%);
+    background: rgba(24, 34, 45, .94); color: #fff; padding: 7px 10px; border-radius: 6px;
+    font-size: .78rem; line-height: 1.35; max-width: 300px; transition: opacity .08s;
+    box-shadow: 0 6px 18px rgba(0,0,0,.22); z-index: 5;
+  }
+  #tip b { font-weight: 600; }
+  #tip span { color: #c9d6e4; }
+  #hud {
+    position: absolute; top: 12px; left: 12px; background: rgba(255,255,255,.92);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    font-size: .76rem; line-height: 1.55; color: var(--muted); z-index: 3;
+    backdrop-filter: blur(4px); max-width: 260px;
+  }
+  #hud b { color: var(--ink); }
+  #hud .k { display: flex; justify-content: space-between; gap: 14px; }
+  #legend {
+    position: absolute; bottom: 12px; left: 12px; display: flex; gap: 12px;
+    font-size: .76rem; color: var(--muted); background: rgba(255,255,255,.9);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; z-index: 3;
+  }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  #controls {
+    position: absolute; top: 12px; right: 12px; z-index: 3; display: flex;
+    flex-direction: column; gap: 6px; align-items: flex-end;
+  }
+  .chip {
+    background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 11px; font-size: .76rem; color: var(--ink); cursor: pointer;
+    user-select: none; display: flex; align-items: center; gap: 6px;
+  }
+  .chip input { accent-color: var(--attn); margin: 0; }
+  .chip.off { color: #a6b0bb; }
+  #hint {
+    position: absolute; bottom: 12px; right: 14px; font-size: .72rem; color: #8b95a1;
+    z-index: 3; text-align: right; line-height: 1.5;
+  }
+  footer {
+    border-top: 1px solid var(--line); padding: 8px 20px; font-size: .74rem;
+    color: var(--muted); background: #fff;
+  }
+  footer code { background: #eef2f7; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Âncora em 3D</h1>
+  <span class="sub">18 camadas · d<sub>model</sub> 224 · d<sub>ff</sub> 896 · 7 cabeças · contexto 512 · 15.376.480 parâmetros</span>
+</header>
+
+<div id="wrap">
+  <canvas id="c" aria-label="Visualização 3D das camadas da âncora"></canvas>
+  <div id="hud">
+    <div class="k"><span>parâmetros</span><b>15.376.480</b></div>
+    <div class="k"><span>atenção / camada</span><b>200.704 (25,0%)</b></div>
+    <div class="k"><span>FFN SwiGLU / camada</span><b>602.112 (75,0%)</b></div>
+    <div class="k"><span>embedding amarrado</span><b>917.504</b></div>
+  </div>
+  <div id="controls">
+    <label class="chip"><input type="checkbox" id="tAttn" checked> atenção</label>
+    <label class="chip"><input type="checkbox" id="tFfn" checked> FFN</label>
+    <label class="chip"><input type="checkbox" id="tEmbed" checked> embedding</label>
+    <label class="chip"><input type="checkbox" id="tAuto"> girar</label>
+    <button class="chip" id="reset">recentralizar</button>
+  </div>
+  <div id="legend">
+    <span><i style="background:var(--attn)"></i>Q · K · V · O</span>
+    <span><i style="background:var(--ffn)"></i>gate · up · down</span>
+    <span><i style="background:var(--embed)"></i>embedding</span>
+  </div>
+  <div id="hint">arraste para girar · roda para aproximar<br>passe o mouse sobre uma barra</div>
+  <div id="tip"></div>
+</div>
+
+<footer>
+  Fonte: <code>config_sim.json</code> e <code>runs/fixed/anchor/run.json</code>. Altura das barras
+  proporcional a √parâmetros; a ordem das camadas é a do modelo (embaixo → cima).
+</footer>
+
+<script>
+"use strict";
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const tip = document.getElementById("tip");
+const wrap = document.getElementById("wrap");
+
+const D = 224, DFF = 896, HD = 32, KV = 7, LAYERS = 18, VOCAB = 4096;
+const Q = D * D, K = D * HD * KV, V = K, O = D * D;
+const GATE = D * DFF, UP = D * DFF, DOWN = DFF * D;
+const ATTN = Q + K + V + O;
+const FFN = GATE + UP + DOWN;
+const TOTAL = (ATTN + FFN + 2 * D) * LAYERS + D * VOCAB + D;
+
+const COLORS = { attn: "#2f5d8a", ffn: "#b5544f", norm: "#8a8f98", embed: "#1f7a5c" };
+const boxes = [];
+const fmt = (n) => n.toLocaleString("pt-BR");
+
+function addBox(x, y, z, hx, hy, hz, color, label, meta, group) {
+  boxes.push({ x, y, z, hx, hy, hz, color, label, meta, group, pickable: true });
+}
+
+// barras por camada: altura ~ sqrt(params)
+const hOf = (p) => 0.2 + 0.5 * Math.sqrt(p / GATE);
+const dy = 1.25;
+const bars = [
+  [-2.35, "Q", Q, COLORS.attn, "atenção", "projeção de consulta (query)"],
+  [-1.75, "K", K, COLORS.attn, "atenção", "projeção de chave (key)"],
+  [-1.15, "V", V, COLORS.attn, "atenção", "projeção de valor (value)"],
+  [-0.55, "O", O, COLORS.attn, "atenção", "projeção de saída (output)"],
+  [0.55, "gate", GATE, COLORS.ffn, "ffn", "porta do SwiGLU"],
+  [1.15, "up", UP, COLORS.ffn, "ffn", "projeção up do SwiGLU"],
+  [1.75, "down", DOWN, COLORS.ffn, "ffn", "projeção down do SwiGLU"],
+];
+
+for (let l = 0; l < LAYERS; l++) {
+  const base = l * dy;
+  for (const [x, name, p, color, group, what] of bars) {
+    const h = hOf(p);
+    addBox(x, base + h / 2, 0, 0.22, h / 2, 0.22, color,
+      `L${l + 1} · ${name}`,
+      `${what} — ${fmt(p)} params<br><span>${(100 * p / TOTAL).toFixed(2)}% da âncora</span>`,
+      group);
+  }
+  for (const x of [-2.95, 2.35]) {
+    addBox(x, base + 0.12, 0, 0.09, 0.12, 0.09, COLORS.norm,
+      `L${l + 1} · RMSNorm`, `normalização — ${D} params`, "norm");
+  }
+}
+
+// embedding / cabeçote amarrado
+addBox(-0.3, -0.85, 0, 3.2, 0.14, 1.0, COLORS.embed,
+  "embedding = cabeçote (amarrado)",
+  `4096 × 224 = ${fmt(D * VOCAB)} params<br><span>compartilhado entre entrada e saída</span>`,
+  "embed");
+
+// ---------------------------------------------------------------- engine
+const view = { yaw: -0.62, pitch: 0.42, dist: 32, tx: -0.3, ty: LAYERS * dy / 2 };
+const state = { drag: false, lx: 0, ly: 0, hover: null, auto: false };
+
+function resize() {
+  const r = wrap.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  canvas.style.width = r.width + "px";
+  canvas.style.height = r.height + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  requestRender();
+}
+
+function rot(p) {
+  const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
+  const cx = Math.cos(view.pitch), sx = Math.sin(view.pitch);
+  const x = p[0] * cy - p[2] * sy;
+  const z1 = p[0] * sy + p[2] * cy;
+  const y = p[1] * cx - z1 * sx;
+  const z = p[1] * sx + z1 * cx;
+  return [x, y, z];
+}
+
+function project(p) {
+  const q = rot([p[0] - view.tx, p[1] - view.ty, p[2]]);
+  const depth = view.dist - q[2];
+  if (depth <= 0.2) return null;
+  const focal = Math.min(canvas.clientWidth, canvas.clientHeight) * 1.05;
+  const s = focal / depth;
+  return {
+    x: canvas.clientWidth / 2 + q[0] * s,
+    y: canvas.clientHeight / 2 - q[1] * s,
+    s, depth,
+  };
+}
+
+const FACES = [
+  { n: [0, 1, 0], v: [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]] },
+  { n: [0, -1, 0], v: [[-1, -1, -1], [-1, -1, 1], [1, -1, 1], [1, -1, -1]] },
+  { n: [1, 0, 0], v: [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1]] },
+  { n: [-1, 0, 0], v: [[-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1]] },
+  { n: [0, 0, 1], v: [[-1, -1, 1], [-1, 1, 1], [1, 1, 1], [1, -1, 1]] },
+  { n: [0, 0, -1], v: [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]] },
+];
+
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, Math.round(((n >> 16) & 255) * f));
+  const g = Math.min(255, Math.round(((n >> 8) & 255) * f));
+  const b = Math.min(255, Math.round((n & 255) * f));
+  return `rgb(${r},${g},${b})`;
+}
+
+const filters = { attn: true, ffn: true, embed: true, norm: true };
+const picks = [];
+let needs = true;
+
+function requestRender() { needs = true; }
+function loop() {
+  if (view.auto) { view.yaw += 0.004; needs = true; }
+  if (needs) { needs = false; draw(); }
+  requestAnimationFrame(loop);
+}
+
+function visible(b) {
+  return filters[b.group] !== false;
+}
+
+function draw() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, "#fbfcfe"); bg.addColorStop(1, "#eef2f7");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+  const list = [];
+  picks.length = 0;
+  for (const b of boxes) {
+    if (!visible(b)) continue;
+    const c = project([b.x, b.y, b.z]);
+    if (!c) continue;
+    list.push({ b, c });
+    if (b.pickable) picks.push({ b, x: c.x, y: c.y, r: Math.max(7, b.hx * c.s * 1.4) });
+  }
+  list.sort((a, b) => b.c.depth - a.c.depth);
+
+  const light = [0.45, 0.8, 0.55];
+  for (const { b, c } of list) {
+    const hovered = state.hover === b;
+    const corners = [];
+    for (const f of FACES) {
+      const n = rot(f.n);
+      if (n[2] <= 0.02) continue;
+      const poly = f.v.map(([sx, sy, sz]) => project([
+        b.x + sx * b.hx, b.y + sy * b.hy, b.z + sz * b.hz,
+      ]));
+      if (poly.some((p) => !p)) continue;
+      const lam = 0.58 + 0.42 * Math.max(0, n[0] * light[0] + n[1] * light[1] + n[2] * light[2]);
+      corners.push({ poly, fill: shade(hovered ? "#f0a33a" : b.color, lam) });
+    }
+    for (const f of corners) {
+      ctx.beginPath();
+      ctx.moveTo(f.poly[0].x, f.poly[0].y);
+      for (let i = 1; i < f.poly.length; i++) ctx.lineTo(f.poly[i].x, f.poly[i].y);
+      ctx.closePath();
+      ctx.fillStyle = f.fill;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(20,30,40,.10)";
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+    if (hovered) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.max(16, b.hx * c.s * 1.8), 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(240,163,58,.9)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  // rótulos das camadas
+  ctx.font = "11px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillStyle = "#7b8694";
+  ctx.textAlign = "right";
+  for (let l = 0; l < LAYERS; l++) {
+    if (l % 2 && LAYERS > 12) continue;
+    const p = project([-3.55, l * dy + 0.35, 0]);
+    if (p) ctx.fillText("L" + (l + 1), p.x, p.y + 4);
+  }
+}
+
+// ---------------------------------------------------------------- eventos
+canvas.addEventListener("pointerdown", (e) => {
+  state.drag = true; state.lx = e.clientX; state.ly = e.clientY;
+  canvas.classList.add("dragging"); canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointerup", (e) => {
+  state.drag = false; canvas.classList.remove("dragging");
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (state.drag) {
+    view.yaw += (e.clientX - state.lx) * 0.008;
+    view.pitch = Math.max(-1.2, Math.min(1.2, view.pitch + (e.clientY - state.ly) * 0.006));
+    state.lx = e.clientX; state.ly = e.clientY;
+    requestRender();
+    return;
+  }
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bestD = 18;
+  for (const p of picks) {
+    const d = Math.hypot(mx - p.x, my - p.y);
+    if (d < bestD && d < p.r + 8) { best = p.b; bestD = d; }
+  }
+  if (best !== state.hover) { state.hover = best; requestRender(); }
+  if (best) {
+    tip.innerHTML = `<b>${best.label}</b><br>${best.meta}`;
+    tip.style.left = mx + "px";
+    tip.style.top = my - 12 + "px";
+    tip.style.opacity = 1;
+  } else {
+    tip.style.opacity = 0;
+  }
+});
+canvas.addEventListener("pointerleave", () => {
+  state.hover = null; tip.style.opacity = 0; requestRender();
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  view.dist = Math.max(6, Math.min(60, view.dist * Math.exp(e.deltaY * 0.0012)));
+  requestRender();
+}, { passive: false });
+
+document.getElementById("tAttn").addEventListener("change", (e) => {
+  filters.attn = e.target.checked; e.target.parentElement.classList.toggle("off", !filters.attn); requestRender();
+});
+document.getElementById("tFfn").addEventListener("change", (e) => {
+  filters.ffn = e.target.checked; e.target.parentElement.classList.toggle("off", !filters.ffn); requestRender();
+});
+document.getElementById("tEmbed").addEventListener("change", (e) => {
+  filters.embed = e.target.checked; e.target.parentElement.classList.toggle("off", !filters.embed); requestRender();
+});
+document.getElementById("tAuto").addEventListener("change", (e) => { view.auto = e.target.checked; });
+document.getElementById("reset").addEventListener("click", () => {
+  view.yaw = -0.62; view.pitch = 0.42; view.dist = 32; requestRender();
+});
+
+resize();
+loop();
+window.addEventListener("resize", resize);
+</script>
+</body>
+</html>

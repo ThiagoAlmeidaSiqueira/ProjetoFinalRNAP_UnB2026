@@ -1,0 +1,55 @@
+{
+  "ppl": 27.91329897626597,
+  "params": 15376480,
+  "with_bank": false,
+  "split": "val",
+  "mean_nats": 3.3291032410742427,
+  "tokens": 438423,
+  "bpb": 1.417338731452481,
+  "atomic_em": 0.0,
+  "atomic_fc": 0.00847457627118644,
+  "atomic_examples": [
+    {
+      "element": "Hydrogen",
+      "gold": 1,
+      "gen": "a massive, massive, and",
+      "pred": null,
+      "forced": 90
+    },
+    {
+      "element": "Helium",
+      "gold": 2,
+      "gen": "a measure of the energy of the Earth",
+      "pred": null,
+      "forced": 90
+    },
+    {
+      "element": "Lithium",
+      "gold": 3,
+      "gen": "a form of thermodyn",
+      "pred": null,
+      "forced": 90
+    },
+    {
+      "element": "Beryllium",
+      "gold": 4,
+      "gen": "a boundary between the two b",
+      "pred": null,
+      "forced": 90
+    },
+    {
+      "element": "Boron",
+      "gold": 5,
+      "gen": "a boron that is the most",
+      "pred": null,
+      "forced": 90
+    },
+    {
+      "element": "Carbon",
+      "gold": 6,
+      "gen": "the most commonly used in the world",
+      "pred": null,
+      "forced": 90
+    }
+  ]
+}
